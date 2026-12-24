@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { GamePhase, Player, CardType } from '../types';
 import {
   Button, NameRoll, Peek, PeekStripFace, RecordFact, BlackCatToken, TryalFace, TryalBack, TryalCard,
@@ -499,7 +500,7 @@ export const NightDamageOverlay: React.FC<NightDamageOverlayProps> = ({ gameStat
   const targetHiddenCards = targetPlayer?.cards.filter(c => !c.isRevealed) || [];
   const need = Math.min(2, targetHiddenCards.length);
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" style={{ background: 'rgba(2,1,1,.86)' }} role="dialog" aria-modal="true" aria-label="Night attack">
       <div className="w-full flex flex-col gap-4" style={{ maxWidth: 480, padding: '22px 16px calc(16px + env(safe-area-inset-bottom))', background: '#0B0805', boxShadow: 'inset 0 1px 0 #3B2D1F', borderRadius: '10px 10px 0 0' }}>
         <div>
@@ -558,7 +559,8 @@ export const NightDamageOverlay: React.FC<NightDamageOverlayProps> = ({ gameStat
           <p className="oc-lede">{chooser?.name} is choosing which of {targetPlayer?.name}'s cards to turn face up.</p>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
