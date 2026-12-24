@@ -200,3 +200,17 @@ it('applyNightDamageRejectsForeignCards', () => {
     nightDamageSelection: { targetId: 'P1', chooserId: 'P2', pendingReveal: true } });
   expect(applyNightDamage(s, get(s, 'G1').cards.slice(0, 2).map(c => c.id))).toBe(s);
 });
+
+describe('black cat secrecy (first night)', () => {
+  it('only witches see the Black Cat before Day', () => {
+    const base = { ...INITIAL_GAME_STATE, phase: GamePhase.NIGHT_INITIAL_WITCH, roomId: 'R',
+      players: [
+        { id: 'W', name: 'W', peerId: 'W', isHost: false, isDead: false, hasBlackCat: false, cards: [], hasRevealedWitch: true, immune: false },
+        { id: 'T', name: 'T', peerId: 'T', isHost: true, isDead: false, hasBlackCat: true, cards: [], hasRevealedWitch: false, immune: false },
+      ] } as GameState;
+    expect(redactStateFor(base, 'T').players.find(p => p.id === 'T')!.hasBlackCat).toBe(false);
+    expect(redactStateFor(base, 'W').players.find(p => p.id === 'T')!.hasBlackCat).toBe(true);
+    const day = { ...base, phase: GamePhase.DAY };
+    expect(redactStateFor(day, 'T').players.find(p => p.id === 'T')!.hasBlackCat).toBe(true);
+  });
+});

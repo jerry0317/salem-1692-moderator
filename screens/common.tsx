@@ -76,8 +76,10 @@ export const LogStrip: React.FC<{ gameState: GameState }> = ({ gameState }) => (
   </div>
 );
 
-/** Host phase controls, rendered in the CandleStage action band. */
-export const HostControls: React.FC<{ phase: GamePhase; advancePhase: () => void }> = ({ phase, advancePhase }) => (
+/** Host phase controls, rendered in the CandleStage action band.
+ *  In secret night steps the host can only move on once every connected living player has sealed,
+ *  so the host's screen never reveals when the witches (or the Constable) finished. */
+export const HostControls: React.FC<{ phase: GamePhase; advancePhase: () => void; waitingFor?: number }> = ({ phase, advancePhase, waitingFor = 0 }) => (
   <>
     {phase === GamePhase.DAY && (
       <Button variant="primary" onClick={advancePhase}>Start Night</Button>
@@ -87,7 +89,9 @@ export const HostControls: React.FC<{ phase: GamePhase; advancePhase: () => void
       phase !== GamePhase.GAME_OVER &&
       phase !== GamePhase.NIGHT_CONFESSION &&
       phase !== GamePhase.NIGHT_RESOLUTION && (
-        <Button variant="primary" onClick={advancePhase}>Next Phase</Button>
+        <Button variant="primary" onClick={advancePhase} disabled={waitingFor > 0}>
+          {waitingFor > 0 ? `Waiting for ${waitingFor} to seal` : 'Next Phase'}
+        </Button>
       )}
     {phase === GamePhase.GAME_OVER && (
       <Button variant="primary" onClick={() => { clearSession(); window.location.reload(); }}>New Game</Button>

@@ -636,7 +636,12 @@ const App: React.FC = () => {
       }
     />
   );
-  const actions = isHost ? <HostControls phase={phase} advancePhase={advancePhase} /> : undefined;
+  // Secret night steps: everyone seals a choice; the host waits for all connected living players.
+  const SEALED_STEPS: GamePhase[] = [GamePhase.NIGHT_INITIAL_WITCH, GamePhase.NIGHT_WITCH_VOTE, GamePhase.NIGHT_CONSTABLE];
+  const waitingFor = SEALED_STEPS.includes(phase)
+    ? gameState.players.filter(p => !p.isDead && !p.isGhost && !p.isDisconnected && !gameState.nightConfirmations.includes(p.id)).length
+    : 0;
+  const actions = isHost ? <HostControls phase={phase} advancePhase={advancePhase} waitingFor={waitingFor} /> : undefined;
   const stage = (children: React.ReactNode) => (
     <CandleStage phase={sp} progress={candleProgress(gameState.turnCounter)} header={header} actions={actions}>
       {children}
@@ -652,14 +657,16 @@ const App: React.FC = () => {
   }
 
   // --- MAIN GAME VIEW ---
+  // The host's screen shows only what the host-as-player may know (same view the phones get).
+  const viewState = isHost ? redactStateFor(gameState, myPlayerId) : gameState;
   const screen: ScreenProps = {
-    gameState, myPlayerId, myPlayer, myHand, isHost, isDarkMode, sendAction, advancePhase,
+    gameState: viewState, myPlayerId, myPlayer, myHand, isHost, isDarkMode, sendAction, advancePhase,
     selectedPlayerId, setSelectedPlayerId, selectedCardId, setSelectedCardId,
   };
 
   return stage(
     <>
-      <LogStrip gameState={gameState} />
+      <LogStrip gameState={viewState} />
       <div className="flex-1 p-4 max-w-4xl mx-auto w-full">
         {phase === GamePhase.SETUP && <SetupNotice />}
         <Night {...screen} currentDisplayFact={currentDisplayFact} resolveNight={resolveNight} />
@@ -667,7 +674,7 @@ const App: React.FC = () => {
         {phase === GamePhase.DAY && (
           <Day {...screen} ghostPeekModal={ghostPeekModal} setGhostPeekModal={setGhostPeekModal} />
         )}
-        <NightDamageOverlay gameState={gameState} myPlayerId={myPlayerId} sendAction={sendAction} />
+        <NightDamageOverlay gameState={viewState} myPlayerId={myPlayerId} sendAction={sendAction} />
         <Hand {...screen} showMyHand={showMyHand} setShowMyHand={setShowMyHand} />
       </div>
     </>
