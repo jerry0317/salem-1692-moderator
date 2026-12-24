@@ -80,6 +80,8 @@ export const distributeCards = (players: Player[]): Player[] => {
 };
 
 export const checkWinCondition = (players: Player[], isSmallGameMode: boolean = false): 'WITCH_WIN' | 'TOWN_WIN' | null => {
+  // No cards dealt (lobby): nobody has won.
+  if (players.every(p => p.cards.length === 0)) return null;
   if (isSmallGameMode) {
     // Small game mode (2-3 players with ghosts)
     // Town wins: The single witch card is revealed

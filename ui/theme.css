@@ -1,0 +1,310 @@
+/* ==========================================================================
+   By One Candle: design tokens + component styles.
+   Light comes from tallow. Everything else is soot.
+   Rules:
+   - Falloff/vignette layers sit BEHIND content and never dim text.
+   - Animations use transform/opacity only. Reduced motion freezes all.
+   - Filled flame buttons are for public or host actions only. Player-facing
+     screens during secret phases use night-outline.
+   ========================================================================== */
+:root {
+  /* grounds: the darker, the later in the game */
+  --oc-lampblack: #0E0B08;
+  --oc-ground-day: #1C140C;
+  --oc-ground-night: #040302;
+  --oc-ground-end: #070504;
+  --oc-soot: #17110C;
+  --oc-oak: #241A11;
+  --oc-oak-line: #4A3A29;
+  --oc-rule: #2C2117;
+
+  /* light + text */
+  --oc-tallow: #EFDDB4;   /* primary text, ~14:1 */
+  --oc-ash: #A39178;      /* secondary text, ~6:1 */
+  --oc-ash-dim: #8C7D68;  /* tertiary; still >=4.5:1 on every ground */
+  --oc-flame: #F4B544;    /* lit things only: flame, primary, focus */
+  --oc-flame-deep: #EDA935;
+  --oc-wax: #9C2A1E;      /* on the record */
+  --oc-wax-bright: #A9301F;
+  --oc-paper: #E8D6AE;    /* court paper */
+  --oc-ink: #24180F;      /* iron-gall ink */
+  --oc-ink-soft: #5A4632;
+  --oc-vermilion: #E2573C; /* witch */
+  --oc-verdigris: #7DBBA9; /* constable */
+
+  /* type */
+  --oc-fell: 'IM Fell English', 'Iowan Old Style', Georgia, serif;
+  --oc-sans: 'Alegreya Sans', 'Gill Sans', 'Segoe UI', sans-serif;
+  --oc-fs-small: 14.5px;
+  --oc-fs-body: 16.5px;
+  --oc-fs-label: 18px;
+  --oc-fs-name: 22px;
+  --oc-fs-h2: 28px;
+  --oc-fs-h1: 38px;
+  --oc-fs-display: 48px;
+  --oc-fs-title: 76px;
+
+  /* space */
+  --oc-s1: 4px;
+  --oc-s2: 8px;
+  --oc-s3: 12px;
+  --oc-s4: 16px;
+  --oc-s5: 22px;
+  --oc-s6: 32px;
+  --oc-gutter: 16px;
+  --oc-radius: 6px;
+  --oc-tap: 48px;
+
+  --oc-ground: var(--oc-ground-day);
+}
+
+html, body {
+  background: var(--oc-lampblack);
+  color: var(--oc-tallow);
+  font-family: var(--oc-sans);
+  font-size: var(--oc-fs-body);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: lining-nums;
+}
+body { margin: 0; }
+
+.oc-fell { font-family: var(--oc-fell); }
+.oc-sans { font-family: var(--oc-sans); font-variant-numeric: lining-nums; }
+.oc-h1 { font-family: var(--oc-fell); font-weight: 400; font-size: var(--oc-fs-h1); line-height: 1.05; color: var(--oc-tallow); margin: 0; }
+.oc-h2 { font-family: var(--oc-fell); font-weight: 400; font-size: var(--oc-fs-h2); line-height: 1.1; color: var(--oc-tallow); margin: 0; }
+.oc-lede { font-size: var(--oc-fs-body); line-height: 1.45; color: var(--oc-ash); max-width: 36ch; margin: 0; }
+.oc-label { font-family: var(--oc-fell); font-style: italic; font-size: var(--oc-fs-label); color: var(--oc-ash); }
+.oc-small { font-size: var(--oc-fs-small); line-height: 1.4; color: var(--oc-ash); }
+.oc-focus:focus-visible, .oc-stage :focus-visible { outline: 2px solid var(--oc-flame); outline-offset: 3px; }
+
+/* ---------------- CandleStage ---------------- */
+.oc-stage {
+  --oc-glow: .30; --oc-glow-r1: 200px; --oc-glow-r2: 560px;
+  position: relative; isolation: isolate;
+  height: 100vh; height: 100dvh;
+  display: flex; flex-direction: column;
+  background: var(--oc-ground);
+  color: var(--oc-tallow);
+  overflow: hidden;
+  transition: background-color 1.2s ease;
+}
+.oc-stage[data-phase="day"], .oc-stage[data-phase="lobby"] { --oc-ground: var(--oc-ground-day); }
+.oc-stage[data-phase="night"] { --oc-ground: var(--oc-ground-night); --oc-glow: .11; --oc-glow-r1: 60px; --oc-glow-r2: 260px; }
+.oc-stage[data-phase="end"] { --oc-ground: var(--oc-ground-end); --oc-glow: .06; --oc-glow-r1: 40px; --oc-glow-r2: 240px; }
+/* light falloff: background-only layers, z-index below all content */
+.oc-stage__light, .oc-stage__vignette { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.oc-stage__light {
+  background: radial-gradient(circle at 44px calc(100% - 110px), rgba(244,181,68,var(--oc-glow)) 0, rgba(214,140,50,calc(var(--oc-glow)*.4)) var(--oc-glow-r1), transparent var(--oc-glow-r2));
+  animation: oc-breathe 5.3s ease-in-out infinite;
+  will-change: opacity;
+}
+.oc-stage__vignette { background: radial-gradient(ellipse 140% 100% at 44px 100%, transparent 45%, rgba(0,0,0,.35) 100%); }
+.oc-stage__head { flex: none; padding: max(10px, env(safe-area-inset-top)) var(--oc-gutter) 0; }
+.oc-stage__scroll {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: var(--oc-s2) var(--oc-gutter) var(--oc-s4);
+}
+.oc-stage__scroll::-webkit-scrollbar { width: 6px; }
+.oc-stage__scroll::-webkit-scrollbar-thumb { background: var(--oc-oak-line); border-radius: 3px; }
+.oc-stage__band {
+  flex: none; display: flex; align-items: flex-end; gap: var(--oc-s3);
+  padding: var(--oc-s2) var(--oc-gutter) max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid rgba(74,58,41,.35);
+  background: linear-gradient(180deg, transparent, rgba(0,0,0,.18));
+}
+.oc-stage__actions { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.oc-stage__actions:empty { display: none; }
+
+/* ---------------- Candle (compact: 56px wide) ---------------- */
+.oc-candle { --h: 60px; position: relative; flex: none; width: 56px; height: calc(var(--h) + 62px); pointer-events: none; }
+.oc-candle__halo { position: absolute; left: 50%; bottom: calc(var(--h) + 30px); width: 96px; height: 96px; margin-left: -48px; margin-bottom: -48px;
+  background: radial-gradient(circle, rgba(255,214,130,.40) 0, rgba(244,170,60,.14) 32%, transparent 68%);
+  animation: oc-breathe 3.7s ease-in-out infinite; will-change: opacity; }
+.oc-candle__flame { position: absolute; left: 50%; bottom: calc(var(--h) + 18px); width: 14px; height: 30px; margin-left: -7px; transform-origin: 50% 92%;
+  animation: oc-flick 2.9s ease-in-out infinite; will-change: transform; }
+.oc-candle__wick { position: absolute; left: 50%; bottom: calc(var(--h) + 14px); width: 2px; height: 7px; margin-left: -1px; background: #2a1a0e; border-radius: 1px; }
+.oc-candle__taper { position: absolute; left: 50%; bottom: 16px; width: 16px; height: var(--h); margin-left: -8px;
+  background:
+    linear-gradient(180deg, rgba(255,246,220,.55), transparent 16px),
+    repeating-linear-gradient(180deg, transparent 0 19px, rgba(110,86,52,.5) 19px 20px),
+    linear-gradient(90deg,#7d6849 0,#cdb98a 22%,#efe1bd 46%,#d3c094 70%,#8a744f 100%);
+  border-radius: 2px 2px 0 0; transition: height 1.2s ease; }
+.oc-candle__taper::before { content: ""; position: absolute; top: -2px; left: 0; right: 0; height: 5px; border-radius: 50%; background: radial-gradient(ellipse at 50% 40%, #fff3d4, #e6cf9c 70%); }
+.oc-candle__taper::after { content: ""; position: absolute; top: 1px; left: 1px; width: 4px; height: 12px; border-radius: 0 0 3px 3px; background: linear-gradient(90deg,#d8c495,#f7ebcb); }
+.oc-candle__stick { position: absolute; left: -2px; bottom: 0; width: 60px; height: 24px; }
+.oc-candle__ember { position: absolute; left: 50%; bottom: calc(var(--h) + 18px); width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #ff7a2a; box-shadow: 0 0 6px 2px rgba(255,110,30,.55); animation: oc-breathe 2.8s ease-in-out infinite; }
+.oc-candle--snuffed .oc-candle__wick { height: 6px; background: #1a120b; transform: rotate(14deg); transform-origin: bottom; }
+/* smoke stays inside the candle column, never over text */
+.oc-candle__smoke { position: absolute; left: 50%; bottom: calc(var(--h) + 20px); width: 40px; height: 90px; margin-left: -20px; overflow: visible; }
+.oc-candle__smoke path { fill: none; stroke: #B8AA92; stroke-linecap: round; stroke-dasharray: 26 18; animation: oc-rise 7s linear infinite; opacity: .35; }
+.oc-candle__smoke path + path { animation-duration: 9.5s; opacity: .22; }
+/* pause ambient motion when the document is hidden */
+.oc-stage[data-hidden="true"] *, .oc-stage[data-hidden="true"] .oc-stage__light { animation-play-state: paused !important; }
+
+/* ---------------- RunningHead ---------------- */
+.oc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--oc-s3); min-height: 32px; color: var(--oc-ash); }
+.oc-head__phase { display: flex; align-items: center; gap: var(--oc-s2); font-family: var(--oc-fell); font-style: italic; font-size: 18px; color: var(--oc-ash); min-width: 0; }
+.oc-head__phase span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-head__emblem { width: 20px; height: 20px; flex: none; color: var(--oc-flame); }
+.oc-stage[data-phase="night"] .oc-head__emblem, .oc-stage[data-phase="end"] .oc-head__emblem { color: var(--oc-ash); }
+.oc-head__right { display: flex; align-items: center; gap: var(--oc-s2); font-family: var(--oc-sans); font-size: 15px; color: var(--oc-ash); white-space: nowrap; font-variant-numeric: lining-nums; }
+.oc-head__code { font-weight: 700; letter-spacing: .12em; color: var(--oc-tallow); }
+
+/* ---------------- Button ---------------- */
+.oc-btn { appearance: none; border: 0; margin: 0; display: flex; align-items: center; justify-content: center; gap: 10px;
+  width: 100%; min-height: 56px; padding: 0 var(--oc-s4); border-radius: var(--oc-radius);
+  font: 700 18px/1.15 var(--oc-sans); letter-spacing: .005em; cursor: pointer; text-align: center;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  transition: transform .12s ease, opacity .2s ease; }
+.oc-btn:active:not(:disabled) { transform: translateY(1px) scale(.99); }
+.oc-btn:focus-visible { outline: 2px solid var(--oc-flame); outline-offset: 3px; }
+.oc-btn:disabled { cursor: not-allowed; opacity: .5; }
+.oc-btn--primary { background: linear-gradient(180deg,#F8C35E,var(--oc-flame-deep)); color: #1B1209; box-shadow: inset 0 1px 0 rgba(255,240,200,.6), 0 0 24px rgba(244,181,68,.2); }
+.oc-btn--night-outline { background: #1A120B; color: #F6C866; box-shadow: inset 0 0 0 1.5px #B9862F; }
+.oc-btn--quiet { min-height: var(--oc-tap); background: transparent; color: var(--oc-tallow); font-weight: 500; box-shadow: inset 0 0 0 1.5px #6E5A40; }
+.oc-btn--danger { background: transparent; color: #F0A893; font-weight: 500; box-shadow: inset 0 0 0 1.5px var(--oc-wax-bright); }
+.oc-btn--small { min-height: 40px; width: auto; font-size: 15px; padding: 0 var(--oc-s3); }
+.oc-btn__icon { width: 26px; height: 26px; flex: none; display: inline-flex; }
+.oc-btn__icon > svg { width: 100%; height: 100%; }
+/* when the candle is out, the primary loses its flame */
+.oc-stage[data-phase="end"] .oc-btn--primary { background: transparent; color: var(--oc-tallow); box-shadow: inset 0 0 0 1.5px #8A6A3C; }
+
+/* ---------------- RoomCode ---------------- */
+.oc-code { display: flex; gap: 8px; flex-wrap: wrap; }
+.oc-code__sort { width: 52px; height: 60px; display: grid; place-items: center;
+  font-family: var(--oc-sans); font-weight: 500; font-size: 32px; font-variant-numeric: lining-nums; color: var(--oc-tallow);
+  background: linear-gradient(180deg,#2E2218,#1C140D); border-radius: 4px;
+  box-shadow: inset 0 1px 0 rgba(255,225,170,.10), inset 0 0 0 1px var(--oc-oak-line), 0 3px 0 #0a0705; }
+.oc-code--sm .oc-code__sort { width: 34px; height: 40px; font-size: 22px; }
+.oc-stage[data-phase="night"] .oc-code__sort { background: #120D08; }
+
+/* ---------------- Peek ---------------- */
+.oc-peek { position: relative; overflow: hidden; border-radius: 5px; cursor: grab;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.oc-peek:focus-visible { outline: 2px solid var(--oc-flame); outline-offset: 3px; }
+.oc-peek__cover { position: absolute; inset: 0; }
+.oc-peek__secret { position: absolute; inset: 0;
+  -webkit-mask-image: radial-gradient(circle at var(--px, 50%) var(--py, 40%), #000 0, #000 var(--oc-peek-core, 34px), rgba(0,0,0,.55) calc(var(--oc-peek-core, 34px) + 14px), transparent var(--oc-peek-r, 66px));
+          mask-image: radial-gradient(circle at var(--px, 50%) var(--py, 40%), #000 0, #000 var(--oc-peek-core, 34px), rgba(0,0,0,.55) calc(var(--oc-peek-core, 34px) + 14px), transparent var(--oc-peek-r, 66px)); }
+.oc-peek--strip .oc-peek__secret {
+  -webkit-mask-image: radial-gradient(ellipse 220px 80px at var(--px, 50%) var(--py, 50%), #000 0, #000 55%, transparent 100%);
+          mask-image: radial-gradient(ellipse 220px 80px at var(--px, 50%) var(--py, 50%), #000 0, #000 55%, transparent 100%); }
+.oc-peek__pool { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle at var(--px, 50%) var(--py, 40%), rgba(255,206,120,.14) 0, rgba(255,190,90,.06) 60px, transparent 90px); }
+.oc-peek__thumb { position: absolute; width: 30px; height: 30px; border-radius: 50%; pointer-events: none;
+  left: calc(var(--px, 50%) - 15px); top: calc(var(--py, 40%) + 49px);
+  box-shadow: 0 0 0 1.5px rgba(244,181,68,.45), 0 0 0 7px rgba(244,181,68,.08); }
+.oc-peek__hint { position: absolute; inset: 0; display: flex; align-items: center; gap: 12px; padding: 0 16px; font-size: 15px; color: var(--oc-ash); }
+.oc-peek--strip { min-height: 64px; background: #110C08; box-shadow: inset 0 0 0 1px #2B2016; border-radius: var(--oc-radius); }
+/* role-neutral strip face: same tallow text and same pool for every role */
+.oc-peek__strip-face { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 8px 16px; background: #15100B; font-family: var(--oc-fell); font-size: 17px; line-height: 1.25; color: var(--oc-tallow); }
+.oc-peek.is-peeking .oc-peek__hint { opacity: 0; }
+
+/* ---------------- TryalCard ---------------- */
+.oc-card { --w: 150px; position: relative; width: var(--w); aspect-ratio: 166 / 226; flex: none; perspective: 900px; }
+.oc-card--sm { --w: 84px; }
+.oc-card--xs { --w: 56px; }
+.oc-card__inner { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .42s cubic-bezier(.3,.7,.3,1); }
+.oc-card.is-revealed .oc-card__inner { transform: rotateY(180deg); }
+.oc-card--noflip .oc-card__inner { transition: none; }
+.oc-card__side { position: absolute; inset: 0; border-radius: 5px; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.oc-card__side--face { transform: rotateY(180deg); }
+.oc-card__seal { position: absolute; right: -10px; top: -10px; width: 36px; height: 36px; z-index: 2; }
+.oc-back { position: absolute; inset: 0; background: #15100B; box-shadow: inset 0 0 0 1px #3B2F22; border-radius: 5px; }
+.oc-back svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.oc-face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 0 6px 10%; border-radius: 5px; container-type: inline-size; }
+.oc-face__art { position: absolute; left: 50%; top: 10%; transform: translateX(-50%); width: 56%; height: 56%; }
+.oc-face__name { font-family: var(--oc-fell); line-height: 1; font-size: 19cqw; text-align: center; }
+.oc-face__verse { font-family: var(--oc-fell); font-style: italic; line-height: 1.15; text-align: center; margin-top: 4px; font-size: 9.5cqw; }
+.oc-card--sm .oc-face__verse, .oc-card--xs .oc-face__verse { display: none; }
+.oc-card--sm .oc-face__name { font-size: 17cqw; }
+.oc-face__frame { position: absolute; inset: 5px; width: calc(100% - 10px); height: calc(100% - 10px); pointer-events: none; }
+.oc-face--WITCH { background: radial-gradient(ellipse at 50% 38%, #34140E, #160806 75%); color: var(--oc-vermilion); }
+.oc-face--WITCH .oc-face__verse { color: #E0A08E; }
+.oc-face--NOT_A_WITCH { background: var(--oc-paper); color: var(--oc-ink); }
+.oc-face--NOT_A_WITCH .oc-face__verse { color: var(--oc-ink-soft); }
+.oc-face--NOT_A_WITCH .oc-face__art { height: 44%; top: 16%; }
+.oc-face--CONSTABLE { background: radial-gradient(ellipse at 50% 38%, #18302B, #0B1715 75%); color: var(--oc-verdigris); }
+.oc-face--CONSTABLE .oc-face__verse { color: #A9D3C6; }
+
+/* ---------------- RolePip ---------------- */
+.oc-pip { display: inline-block; flex: none; vertical-align: middle; }
+.oc-pips { display: inline-flex; gap: 4px; align-items: center; }
+.oc-pips__sep { width: 1px; height: 18px; background: var(--oc-oak-line); margin: 0 2px; }
+.oc-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--oc-ash); }
+.oc-legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------------- BlackCatToken ---------------- */
+.oc-cat { width: var(--s, 58px); height: var(--s, 58px); flex: none; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 40% 35%, #4A3523, #24180E 72%);
+  box-shadow: inset 0 0 0 1.5px #5B4631, inset 0 0 0 5px #2a1d12, inset 0 0 0 6px #4d3a27, 0 3px 0 #0a0705; }
+.oc-cat svg { width: 60%; height: 52%; color: #0B0806; }
+
+/* ---------------- WaxSeal ---------------- */
+.oc-seal { display: inline-block; flex: none; transform: rotate(-10deg); }
+.oc-seal--stamp { animation: oc-stamp .55s cubic-bezier(.2,.9,.3,1.3) var(--oc-seal-delay, 0s) both; }
+
+/* ---------------- AccusationSlip ---------------- */
+.oc-slip { position: relative; margin: var(--oc-s3) -2px 0; padding: 14px 16px 26px; background: var(--oc-paper); color: var(--oc-ink);
+  clip-path: polygon(0 0,100% 0,100% 88%,96% 92%,91% 89%,85% 94%,79% 90%,72% 95%,64% 91%,57% 96%,49% 92%,41% 97%,33% 92%,26% 96%,18% 91%,11% 95%,5% 90%,0 94%); }
+.oc-slip__cry { font-family: var(--oc-fell); font-size: 22px; line-height: 1.2; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-right: 40px; }
+.oc-slip__hand { width: 40px; height: 22px; flex: none; color: var(--oc-ink); }
+.oc-slip__note { font-size: var(--oc-fs-small); line-height: 1.4; color: var(--oc-ink-soft); margin: 6px 0 0; }
+.oc-slip__body { margin-top: 10px; }
+.oc-slip__seal { position: absolute; right: 10px; top: 8px; width: 38px; height: 38px; }
+.oc-slip .oc-btn--quiet { color: var(--oc-ink); box-shadow: inset 0 0 0 1.5px #8C7458; }
+
+/* ---------------- NameRoll ---------------- */
+.oc-roll { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; column-gap: 14px; }
+.oc-roll--2 { grid-template-columns: 1fr 1fr; }
+.oc-roll__row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 2px; border-bottom: 1px solid var(--oc-rule);
+  width: 100%; background: transparent; border-top: 0; border-left: 0; border-right: 0; color: inherit; text-align: left; font: inherit; }
+button.oc-roll__row { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button.oc-roll__row:focus-visible { outline: 2px solid var(--oc-flame); outline-offset: -2px; }
+.oc-roll__who { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.oc-roll__name { font-family: var(--oc-fell); font-size: 21px; line-height: 1.1; color: var(--oc-tallow); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-roll--2 .oc-roll__name { font-size: 19px; }
+.oc-roll__status { font-family: var(--oc-sans); font-size: 14px; line-height: 1.3; color: var(--oc-ash); margin-top: 1px; }
+.oc-roll__status--accused { color: #E9B95A; }
+.oc-roll__status--accusing { color: var(--oc-tallow); }
+.oc-roll__status--offline { color: var(--oc-ash-dim); font-style: italic; }
+.oc-roll__you { font-family: var(--oc-sans); font-size: 14px; color: var(--oc-ash); margin-left: 6px; }
+.oc-roll__dagger { font-family: var(--oc-fell); color: var(--oc-vermilion); margin-right: 4px; }
+.oc-roll__row.is-dead .oc-roll__name { color: var(--oc-ash); }
+.oc-roll__trail { flex: none; display: flex; align-items: center; gap: 8px; }
+.oc-roll__mark { width: 26px; height: 26px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #6E5A40; display: grid; place-items: center; }
+/* selection is an outline + pin, never a bright fill (secret phases) */
+.oc-roll__row[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px #B9862F; border-radius: 4px; border-bottom-color: transparent; }
+.oc-roll__row[aria-pressed="true"] .oc-roll__mark { box-shadow: none; }
+.oc-roll__row:disabled { cursor: default; opacity: .6; }
+
+/* ---------------- RecordFact ---------------- */
+.oc-record { margin: var(--oc-s4) 0 0; padding-left: 14px; border-left: 2px solid #3B2D1F; }
+.oc-record__label { font-family: var(--oc-fell); font-style: italic; font-size: 15.5px; color: var(--oc-ash); }
+.oc-record__text { font-family: var(--oc-fell); font-size: 17px; line-height: 1.4; color: #C9B795; margin: 3px 0 0; }
+
+/* ---------------- Ledger (end screen) ---------------- */
+.oc-ledger { list-style: none; margin: 0; padding: 0; }
+.oc-ledger li { display: flex; align-items: baseline; gap: 6px; font-size: 16px; color: var(--oc-ash); padding: 4px 0; }
+.oc-ledger li::after { content: ""; order: 1; flex: 1; border-bottom: 1.5px dotted var(--oc-oak-line); transform: translateY(-4px); }
+.oc-ledger b { order: 2; font-weight: 700; color: var(--oc-tallow); font-variant-numeric: lining-nums; }
+
+/* ---------------- motion ---------------- */
+@keyframes oc-flick {
+  0%,100% { transform: scale(1,1) skewX(0); }
+  21% { transform: scale(.97,1.04) skewX(1.5deg); }
+  44% { transform: scale(1.02,.97) skewX(-1deg); }
+  67% { transform: scale(.98,1.05) skewX(1.8deg); }
+  85% { transform: scale(1.01,.98) skewX(-.8deg); }
+}
+@keyframes oc-breathe { 0%,100% { opacity: 1; } 38% { opacity: .88; } 55% { opacity: .97; } 71% { opacity: .84; } }
+@keyframes oc-stamp { 0% { transform: scale(1.9) rotate(-24deg); opacity: 0; } 60% { transform: scale(.9) rotate(-8deg); opacity: 1; } 100% { transform: scale(1) rotate(-10deg); opacity: 1; } }
+@keyframes oc-rise { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -88; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-stage *, .oc-stage *::before, .oc-stage *::after, .oc-stage, .oc-seal, .oc-card__inner, .oc-btn {
+    animation: none !important; transition: none !important;
+  }
+  .oc-seal--stamp { transform: rotate(-10deg); opacity: 1; }
+}

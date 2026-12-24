@@ -85,13 +85,19 @@ export interface GameState {
   fakeVotes: Record<string, number>;  // Track fake votes for fun stats (playerId -> vote count)
   isSmallGameMode?: boolean;  // True for 2-3 player games with ghosts
   nightDamageSelection?: NightDamageSelection | null;  // For 2-3 player partial night damage
+  winner?: 'TOWN_WIN' | 'WITCH_WIN' | null;  // Set when phase becomes GAME_OVER
+  losers?: string[];  // Player ids who lose despite being on the winning team (last converted Townsperson, R10.2)
+  playerTokens?: Record<string, string>;  // HOST ONLY: per-player rejoin secret. Never sent to clients.
 }
+
+export type Winner = 'TOWN_WIN' | 'WITCH_WIN';
 
 // Network Payloads
 export type NetworkMessage =
   | { type: 'JOIN'; payload: { name: string } }
-  | { type: 'REJOIN'; payload: { name: string; playerId: string } }
-  | { type: 'WELCOME'; payload: { gameState: GameState; playerId: string } }
+  | { type: 'REJOIN'; payload: { name: string; playerId: string; token?: string } }
+  | { type: 'WELCOME'; payload: { gameState: GameState; playerId: string; token?: string } }
+  | { type: 'PEEK_RESULT'; payload: { ghostId: string; card: Card } }
   | { type: 'UPDATE_STATE'; payload: { gameState: GameState } }
   | { type: 'UPDATE_HAND'; payload: { cards: Card[] } }
   | { type: 'ACTION'; payload: { action: string; data: any } }
