@@ -1,4 +1,5 @@
 import { Card, CardType, Player } from '../types';
+import { randomId, secureShuffle } from '../logic/random';
 
 // Card distribution per rulebook (p.3)
 const TRYAL_CARD_DISTRIBUTION: Record<number, { notAWitch: number; witch: number; constable: number }> = {
@@ -45,17 +46,12 @@ const generateDeck = (playerCount: number): CardType[] => {
   return shuffle(deck);
 };
 
-export const shuffle = <T,>(array: T[]): T[] => {
-  const newArray = [...array];
-  for (let i = newArray.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [newArray[i], newArray[j]] = [newArray[j], newArray[i]];
-  }
-  return newArray;
-};
+/** Fisher-Yates with crypto randomness (never Math.random: the deal must not be recoverable). */
+export const shuffle = <T,>(array: T[]): T[] => secureShuffle(array);
 
 const createCard = (type: CardType): Card => ({
-  id: Math.random().toString(36).substring(2, 9),
+  // Opaque random label: every phone sees the ids of face-down cards, so they must carry no information.
+  id: randomId(12),
   type,
   isRevealed: false,
 });

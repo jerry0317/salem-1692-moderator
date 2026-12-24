@@ -12,7 +12,7 @@ export interface BlackCatTokenProps {
 }
 /** Round turned-wood token (round so it never reads as a card). */
 export const BlackCatToken: React.FC<BlackCatTokenProps> = ({ size = 58, label = 'The Black Cat', className = '' }) => (
-  <span className={`oc-cat ${className}`} style={{ ['--s' as string]: `${size}px` } as React.CSSProperties} role="img" aria-label={label}>
+  <span className={`oc-cat${size < 40 ? ' oc-cat--sm' : ''} ${className}`} style={{ ['--s' as string]: `${size}px` } as React.CSSProperties} role="img" aria-label={label}>
     <CatArt />
   </span>
 );
@@ -36,30 +36,51 @@ export const RoomCode: React.FC<RoomCodeProps> = ({ code, size = 'lg', className
 /* ---------------- RunningHead ---------------- */
 export interface RunningHeadProps {
   phase: Phase;
-  /** In-world phase name, e.g. "The second night". Set in Fell italic. */
+  /** In-world phase name, e.g. "The second night". Fell italic. Wraps; never truncates. */
   title: React.ReactNode;
-  /** Room code, set in sans lining figures. */
-  roomCode?: string;
-  /** Prefix before the code: "Room" (default) or "Hosting". */
-  codePrefix?: string;
-  /** Replaces the room code slot (e.g. the player's name). */
-  right?: React.ReactNode;
+  /** The player's seat chip (see <SeatChip>). */
+  seat?: React.ReactNode;
+  /** Swap the emblem for the dawn sun (town wins). */
+  dawn?: boolean;
   className?: string;
 }
-export const RunningHead: React.FC<RunningHeadProps> = ({ phase, title, roomCode, codePrefix = 'Room', right, className = '' }) => {
-  const Emblem = phase === 'night' ? CrescentArt : phase === 'end' ? SnuffedArt : SunArt;
+/** [emblem] [title, wraps to a second line if ever needed] [seat chip]. Shows no role-derived state. */
+export const RunningHead: React.FC<RunningHeadProps> = ({ phase, title, seat, dawn = false, className = '' }) => {
+  const Emblem = dawn ? SunArt : phase === 'night' ? CrescentArt : phase === 'end' ? SnuffedArt : SunArt;
   return (
     <div className={`oc-head ${className}`}>
-      <span className="oc-head__phase">
-        <Emblem className="oc-head__emblem" />
-        <span>{title}</span>
-      </span>
-      <span className="oc-head__right">
-        {right ?? (roomCode ? (<>{codePrefix} <span className="oc-head__code">{roomCode.toUpperCase()}</span></>) : null)}
-      </span>
+      <Emblem className="oc-head__emblem" />
+      <p className="oc-head__title">{title}</p>
+      {seat ? <span className="oc-head__right">{seat}</span> : <span />}
     </div>
   );
 };
+
+/* ---------------- SeatChip ---------------- */
+export interface SeatChipProps {
+  name: string;
+  /** Shows a dagger after the name. */
+  dead?: boolean;
+  /** Shows a small flame mark: this phone keeps the record. */
+  host?: boolean;
+  onClick?: () => void;
+  className?: string;
+}
+/** The player's name as a 44px chip in the running head. The name ellipsizes; the head title never does. */
+export const SeatChip: React.FC<SeatChipProps> = ({ name, dead = false, host = false, onClick, className = '' }) => (
+  <button
+    type="button"
+    className={`oc-seat ${className}`}
+    onClick={onClick}
+    aria-haspopup="dialog"
+    aria-label={`${name}${dead ? ', dead' : ''}${host ? ', hosting' : ''}. Your seat`}
+  >
+    {host && <svg className="oc-seat__host" viewBox="0 0 10 16" aria-hidden="true"><path d="M5 .5 C6.6 4 9.2 7 9 10.6 C8.8 13.6 7 15.5 5 15.5 C3 15.5 1.2 13.6 1 10.6 C.8 7 3.4 4 5 .5Z" fill="currentColor" /></svg>}
+    <span className="oc-seat__name">{name}</span>
+    {dead && <span className="oc-seat__mark" aria-hidden="true">†</span>}
+    <svg className="oc-seat__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 L5 7 L8.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  </button>
+);
 
 /* ---------------- AccusationSlip ---------------- */
 export interface AccusationSlipProps {
@@ -79,7 +100,7 @@ export const AccusationSlip: React.FC<AccusationSlipProps> = ({ accuser, accused
     <p className="oc-slip__cry">
       <span>{accuser}</span>
       <ManiculeArt className="oc-slip__hand" />
-      <span className="sr-only" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>accuses</span>
+      <span className="sr-only">accuses</span>
       <span>{accused}</span>
     </p>
     {note && <p className="oc-slip__note">{note}</p>}

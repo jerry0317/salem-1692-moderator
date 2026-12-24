@@ -9,8 +9,9 @@ export interface CandleProps {
   className?: string;
 }
 
-const TALL = 72;
-const STUB = 12;
+// Taper height in px at full scale; the band draws it at --oc-candle-k (ui/theme.css), wholly inside the band.
+const TALL = 52;
+const STUB = 8;
 
 /** Compact pewter chamberstick, 56px wide. Purely decorative. */
 export const Candle: React.FC<CandleProps> = ({ progress = 0, snuffed = false, className = '' }) => {
@@ -28,9 +29,9 @@ export const Candle: React.FC<CandleProps> = ({ progress = 0, snuffed = false, c
       {snuffed ? (
         <>
           <div className="oc-candle__ember" />
-          <svg className="oc-candle__smoke" viewBox="0 0 40 90">
-            <path d="M20 88 C16 72 26 64 20 50 C14 36 26 26 22 12 C20 6 24 3 26 0" strokeWidth="2.4" />
-            <path d="M20 88 C24 74 14 66 18 52 C22 40 12 30 16 16" strokeWidth="1.4" />
+          <svg className="oc-candle__smoke" viewBox="0 0 28 40" aria-hidden="true">
+            <path d="M14 40 C10 33 18 28 14 21 C10 14 18 9 15 0" strokeWidth="2.2" />
+            <path d="M14 40 C18 34 9 28 12 20 C15 13 8 8 11 2" strokeWidth="1.3" />
           </svg>
         </>
       ) : (

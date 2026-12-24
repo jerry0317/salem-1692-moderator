@@ -56,7 +56,34 @@
   --oc-tap: 48px;
 
   --oc-ground: var(--oc-ground-day);
+
+  /* layout */
+  --oc-flame-rise: 0px;    /* the candle stands inside the band: nothing scrolls under the flame */
+  --oc-candle-k: .8;       /* band candle scale (taper height); smaller on short phones */
+  --oc-strip-h: 104px;     /* night press-and-hold strip, the same for every role */
+  --oc-band-pad-b: max(12px, env(safe-area-inset-bottom));
+  --oc-gutter-l: max(var(--oc-gutter), env(safe-area-inset-left));
+  --oc-gutter-r: max(var(--oc-gutter), env(safe-area-inset-right));
+  --oc-z-band: 1;
+  --oc-z-layer: 100;       /* sheets (body-level #oc-layer) */
 }
+
+/* ---------------- Preflight ----------------
+   Minimal reset that the app relies on (box sizing, zero margins, plain buttons, block svg).
+   Wrapped in :where() so every oc- class wins over it. It mirrors the parts of Tailwind's
+   preflight the screens depend on, so the Tailwind CDN script can be removed later. */
+:where(*, *::before, *::after) { box-sizing: border-box; border-width: 0; border-style: solid; border-color: currentColor; }
+:where(body, h1, h2, h3, h4, h5, h6, p, blockquote, figure, dl, dd, ol, ul, pre, hr, fieldset) { margin: 0; }
+:where(ol, ul, menu) { list-style: none; padding: 0; }
+:where(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: inherit; }
+:where(button, input, select, textarea) { font: inherit; color: inherit; letter-spacing: inherit; margin: 0; padding: 0; background: transparent; }
+:where(button, [role="button"]) { cursor: pointer; }
+:where(img, svg, video, canvas) { display: block; vertical-align: middle; }
+:where(img, video) { max-width: 100%; height: auto; }
+/* iOS Safari zooms the page when a focused field is under 16px. Never go below it. */
+:where(input, select, textarea) { font-size: max(16px, 1em); }
+[hidden] { display: none !important; }
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 html, body {
   background: var(--oc-lampblack);
@@ -66,9 +93,10 @@ html, body {
   -webkit-font-smoothing: antialiased;
   font-variant-numeric: lining-nums;
 }
-body { margin: 0; }
-/* The stage owns scrolling: stop the whole page rubber-banding on iOS. */
-html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
+/* The document never scrolls: the stage owns scrolling. This keeps Safari's toolbar still
+   (so 100dvh is stable) and stops the whole page rubber-banding on iOS. */
+html, body, #root { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
 
 .oc-fell { font-family: var(--oc-fell); }
 .oc-sans { font-family: var(--oc-sans); font-variant-numeric: lining-nums; }
@@ -77,14 +105,18 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .oc-lede { font-size: var(--oc-fs-body); line-height: 1.45; color: var(--oc-ash); max-width: 36ch; margin: 0; }
 .oc-label { font-family: var(--oc-fell); font-style: italic; font-size: var(--oc-fs-label); color: var(--oc-ash); }
 .oc-small { font-size: var(--oc-fs-small); line-height: 1.4; color: var(--oc-ash); }
-.oc-focus:focus-visible, .oc-stage :focus-visible { outline: 2px solid var(--oc-flame); outline-offset: 3px; }
+.oc-focus:focus-visible, .oc-stage :focus-visible, .oc-layer :focus-visible { outline: 2px solid var(--oc-flame); outline-offset: 3px; }
 
-/* ---------------- CandleStage ---------------- */
+/* ---------------- CandleStage ----------------
+   A three-row grid: head / the only scroller / the band. The band is a real grid row outside
+   the scroller, so it is never scrolled, bounced, overlapped or sticky-glitched.
+   Contract: nothing inside .oc-stage__scroll is position: sticky or fixed (tests/layoutContract). */
 .oc-stage {
   --oc-glow: .30; --oc-glow-r1: 200px; --oc-glow-r2: 560px;
   position: relative; isolation: isolate;
-  height: 100vh; height: 100dvh;
-  display: flex; flex-direction: column;
+  /* fallback is 100% of #root, never 100vh (100vh hides the band under older iOS toolbars) */
+  height: 100%; height: 100dvh;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
   background: var(--oc-ground);
   color: var(--oc-tallow);
   overflow: hidden;
@@ -93,70 +125,135 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .oc-stage[data-phase="day"], .oc-stage[data-phase="lobby"] { --oc-ground: var(--oc-ground-day); }
 .oc-stage[data-phase="night"] { --oc-ground: var(--oc-ground-night); --oc-glow: .11; --oc-glow-r1: 60px; --oc-glow-r2: 260px; }
 .oc-stage[data-phase="end"] { --oc-ground: var(--oc-ground-end); --oc-glow: .06; --oc-glow-r1: 40px; --oc-glow-r2: 240px; }
+.oc-stage[data-candle="off"] { --oc-flame-rise: 0px; }
 /* light falloff: background-only layers, z-index below all content */
 .oc-stage__light, .oc-stage__vignette { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
 .oc-stage__light {
-  background: radial-gradient(circle at 44px calc(100% - 110px), rgba(244,181,68,var(--oc-glow)) 0, rgba(214,140,50,calc(var(--oc-glow)*.4)) var(--oc-glow-r1), transparent var(--oc-glow-r2));
+  background: radial-gradient(circle at 44px calc(100% - 96px), rgba(244,181,68,var(--oc-glow)) 0, rgba(214,140,50,calc(var(--oc-glow)*.4)) var(--oc-glow-r1), transparent var(--oc-glow-r2));
   animation: oc-breathe 5.3s ease-in-out infinite;
   will-change: opacity;
 }
-.oc-stage__vignette { background: radial-gradient(ellipse 140% 100% at 44px 100%, transparent 45%, rgba(0,0,0,.35) 100%); }
-.oc-stage__head { flex: none; padding: max(10px, env(safe-area-inset-top)) var(--oc-gutter) 0; }
-.oc-stage__scroll {
-  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  padding: var(--oc-s2) var(--oc-gutter) var(--oc-s4);
+.oc-stage[data-candle="off"] .oc-stage__light { animation: none; }
+/* town wins: the light comes in cool from the top edge for once (DIRECTION, "Town wins") */
+.oc-stage[data-dawn="true"] .oc-stage__light {
+  background: linear-gradient(180deg, rgba(201,207,200,.10) 0, rgba(201,207,200,.04) 38%, transparent 70%);
+  animation: none;
 }
+.oc-stage__vignette { background: radial-gradient(ellipse 140% 100% at 44px 100%, transparent 45%, rgba(0,0,0,.35) 100%); }
+.oc-stage__head {
+  grid-row: 1; min-width: 0;
+  padding: max(6px, env(safe-area-inset-top)) var(--oc-gutter-r) 6px var(--oc-gutter-l);
+  border-bottom: 1px solid rgba(74,58,41,.22);
+}
+.oc-stage__scroll {
+  grid-row: 2; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto;
+  overscroll-behavior-y: contain; /* no chaining to the (locked) document */
+  /* Never set -webkit-overflow-scrolling (it does nothing for momentum since iOS 13 and makes the
+     scroller a stacking context on WebKit (that hid the Conspiracy sheet behind the band)). */
+  padding: 12px var(--oc-gutter-r) calc(var(--oc-s5) + var(--oc-flame-rise)) var(--oc-gutter-l);
+  scroll-padding-bottom: calc(var(--oc-flame-rise) + 8px);
+}
+.oc-stage[data-band="none"] .oc-stage__scroll { padding-bottom: max(var(--oc-s5), env(safe-area-inset-bottom)); }
 .oc-stage__scroll::-webkit-scrollbar { width: 6px; }
 .oc-stage__scroll::-webkit-scrollbar-thumb { background: var(--oc-oak-line); border-radius: 3px; }
-.oc-stage__band {
-  flex: none; display: flex; align-items: flex-end; gap: var(--oc-s3); position: relative;
-  padding: var(--oc-s2) var(--oc-gutter) max(12px, env(safe-area-inset-bottom));
+/* the ONLY width wrapper: screens add no outer horizontal padding of their own */
+.oc-stage__inner { max-width: 480px; margin: 0 auto; min-height: 100%; display: flow-root; }
+
+/* ---------------- Band ---------------- */
+.oc-band {
+  grid-row: 3; position: relative; z-index: var(--oc-z-band); min-width: 0;
+  display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: 12px; align-items: end;
+  min-height: 56px;
+  padding: 8px var(--oc-gutter-r) var(--oc-band-pad-b) var(--oc-gutter-l);
+  background: var(--oc-ground); /* solid: nothing ever shows through */
   border-top: 1px solid rgba(74,58,41,.35);
-  /* Solid, so scrolled text never shows through behind the buttons. */
-  background: var(--oc-ground);
+  transition: background-color 1.2s ease;
 }
-.oc-stage__band::before { /* soft fade where the scroll region meets the band */
-  content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 18px; pointer-events: none;
+.oc-stage[data-candle="off"] .oc-band { grid-template-columns: minmax(0, 1fr); }
+.oc-stage[data-band="none"] .oc-band { display: none; }
+.oc-band::before { /* lip: content fades into the band */
+  content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 20px; pointer-events: none;
   background: linear-gradient(180deg, transparent, var(--oc-ground));
 }
-.oc-stage__actions { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-.oc-stage__actions:empty { display: none; }
+.oc-band__candle { grid-column: 1; grid-row: 1; align-self: end; margin-top: calc(-1 * var(--oc-flame-rise)); pointer-events: none; position: relative; z-index: 1; }
+.oc-band__dawn { display: block; width: 56px; height: 44px; color: #C9CFC8; opacity: .8; }
+.oc-band__stack { grid-column: -2; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.oc-band__zone { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.oc-band__zone:empty { display: none; }
+.oc-band[data-screen="true"] .oc-band__zone--status { display: none; }
+.oc-band[data-screen="true"][data-host="true"] .oc-band__zone--host .oc-btn { min-height: 48px; font-size: 16px; }
+/* Host at night: the advance and the host's own seal share the band. A disabled one is a status
+   ("Waiting for 3 to seal", "Sealed: Mercy"), so it reads as one compact line, not a second full
+   button: a short phone keeps its name rows. Enabled ones, and pairs in a BandRow, stay buttons. */
+.oc-stage[data-phase="night"] .oc-band[data-host="true"][data-screen="true"] .oc-band__zone > .oc-btn:disabled {
+  min-height: 30px; padding: 0 2px; gap: 8px; justify-content: flex-start; text-align: left;
+  background: transparent; box-shadow: none; font: italic 400 17px/1.2 var(--oc-fell); color: var(--oc-ash); }
+.oc-stage[data-phase="night"] .oc-band[data-host="true"][data-screen="true"] .oc-band__zone > .oc-btn:disabled .oc-btn__icon { width: 20px; height: 20px; }
+.oc-band__row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; } /* side-by-side pair */
+.oc-band__status { margin: 0; min-height: 56px; display: flex; align-items: center;
+  font: italic 400 17px/1.3 var(--oc-fell); color: var(--oc-ash); }
+.oc-band .oc-btn { width: 100%; }
+.oc-inline-actions { display: flex; flex-direction: column; gap: 8px; margin-top: var(--oc-s4); }
+/* Keyboard up (ui/viewport.ts): the stage fits exactly the visible area above the keyboard, so the
+   focused field and its submit scroll into view inside the stage and Safari has nothing to pan.
+   The focused form owns its submit; the head and band step aside while typing. */
+:root[data-kb="open"] .oc-stage { position: fixed; left: 0; right: 0; top: var(--oc-vvtop, 0px); height: var(--oc-vvh, 100dvh); }
+:root[data-kb="open"] .oc-stage__head,
+:root[data-kb="open"] .oc-band { display: none; }
+:root[data-kb="open"] .oc-stage__scroll { padding-bottom: var(--oc-s4); scroll-padding-bottom: var(--oc-s4); }
 
-/* ---------------- Candle (compact: 56px wide) ---------------- */
-.oc-candle { --h: 60px; position: relative; flex: none; width: 56px; height: calc(var(--h) + 62px); pointer-events: none; }
-.oc-candle__halo { position: absolute; left: 50%; bottom: calc(var(--h) + 30px); width: 96px; height: 96px; margin-left: -48px; margin-bottom: -48px;
+/* ---------------- Candle (compact: 56px wide) ----------------
+   It stands wholly inside the band (nothing scrolls under the flame): the box is hk + 50px, where
+   hk is the burning-down taper height (--h, set by <Candle>) times --oc-candle-k. The halo is a
+   soft glow and may spill a little past the box. */
+.oc-candle { --h: 52px; --hk: calc(var(--h) * var(--oc-candle-k, 1)); position: relative; flex: none; width: 56px; height: calc(var(--hk) + 50px); pointer-events: none; }
+@media (max-height: 760px) { :root { --oc-candle-k: .58; --oc-strip-h: 88px; } }
+.oc-candle__halo { position: absolute; left: 50%; bottom: calc(var(--hk) + 30px); width: 96px; height: 96px; margin-left: -48px; margin-bottom: -48px;
   background: radial-gradient(circle, rgba(255,214,130,.40) 0, rgba(244,170,60,.14) 32%, transparent 68%);
   animation: oc-breathe 3.7s ease-in-out infinite; will-change: opacity; }
-.oc-candle__flame { position: absolute; left: 50%; bottom: calc(var(--h) + 18px); width: 14px; height: 30px; margin-left: -7px; transform-origin: 50% 92%;
+.oc-candle__flame { position: absolute; left: 50%; bottom: calc(var(--hk) + 18px); width: 14px; height: 30px; margin-left: -7px; transform-origin: 50% 92%;
   animation: oc-flick 2.9s ease-in-out infinite; will-change: transform; }
-.oc-candle__wick { position: absolute; left: 50%; bottom: calc(var(--h) + 14px); width: 2px; height: 7px; margin-left: -1px; background: #2a1a0e; border-radius: 1px; }
-.oc-candle__taper { position: absolute; left: 50%; bottom: 16px; width: 16px; height: var(--h); margin-left: -8px;
+.oc-candle__wick { position: absolute; left: 50%; bottom: calc(var(--hk) + 14px); width: 2px; height: 7px; margin-left: -1px; background: #2a1a0e; border-radius: 1px; }
+.oc-candle__taper { position: absolute; left: 50%; bottom: 16px; width: 16px; height: var(--hk); margin-left: -8px;
   background:
     linear-gradient(180deg, rgba(255,246,220,.55), transparent 16px),
-    repeating-linear-gradient(180deg, transparent 0 19px, rgba(110,86,52,.5) 19px 20px),
+    repeating-linear-gradient(180deg, transparent 0 15px, rgba(110,86,52,.5) 15px 16px),
     linear-gradient(90deg,#7d6849 0,#cdb98a 22%,#efe1bd 46%,#d3c094 70%,#8a744f 100%);
   border-radius: 2px 2px 0 0; transition: height 1.2s ease; }
 .oc-candle__taper::before { content: ""; position: absolute; top: -2px; left: 0; right: 0; height: 5px; border-radius: 50%; background: radial-gradient(ellipse at 50% 40%, #fff3d4, #e6cf9c 70%); }
 .oc-candle__taper::after { content: ""; position: absolute; top: 1px; left: 1px; width: 4px; height: 12px; border-radius: 0 0 3px 3px; background: linear-gradient(90deg,#d8c495,#f7ebcb); }
 .oc-candle__stick { position: absolute; left: -2px; bottom: 0; width: 60px; height: 24px; }
-.oc-candle__ember { position: absolute; left: 50%; bottom: calc(var(--h) + 18px); width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #ff7a2a; box-shadow: 0 0 6px 2px rgba(255,110,30,.55); animation: oc-breathe 2.8s ease-in-out infinite; }
+.oc-candle__ember { position: absolute; left: 50%; bottom: calc(var(--hk) + 18px); width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #ff7a2a; box-shadow: 0 0 6px 2px rgba(255,110,30,.55); animation: oc-breathe 2.8s ease-in-out infinite; }
 .oc-candle--snuffed .oc-candle__wick { height: 6px; background: #1a120b; transform: rotate(14deg); transform-origin: bottom; }
-/* smoke stays inside the candle column, never over text */
-.oc-candle__smoke { position: absolute; left: 50%; bottom: calc(var(--h) + 20px); width: 40px; height: 90px; margin-left: -20px; overflow: visible; }
+/* smoke stays inside the candle column, above the taper, never over text */
+.oc-candle__smoke { position: absolute; left: 50%; bottom: calc(var(--hk) + 20px); width: 28px; height: 30px; margin-left: -14px; overflow: hidden; }
 .oc-candle__smoke path { fill: none; stroke: #B8AA92; stroke-linecap: round; stroke-dasharray: 26 18; animation: oc-rise 7s linear infinite; opacity: .35; }
 .oc-candle__smoke path + path { animation-duration: 9.5s; opacity: .22; }
 /* pause ambient motion when the document is hidden */
 .oc-stage[data-hidden="true"] *, .oc-stage[data-hidden="true"] .oc-stage__light { animation-play-state: paused !important; }
 
-/* ---------------- RunningHead ---------------- */
-.oc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--oc-s3); min-height: 32px; color: var(--oc-ash); }
-.oc-head__phase { display: flex; align-items: center; gap: var(--oc-s2); font-family: var(--oc-fell); font-style: italic; font-size: 18px; color: var(--oc-ash); min-width: 0; }
-.oc-head__phase span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* ---------------- RunningHead ----------------
+   [emblem] [title: wraps, never truncates] [seat chip: the name may ellipsize] */
+.oc-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-height: 44px; color: var(--oc-ash); }
 .oc-head__emblem { width: 20px; height: 20px; flex: none; color: var(--oc-flame); }
 .oc-stage[data-phase="night"] .oc-head__emblem, .oc-stage[data-phase="end"] .oc-head__emblem { color: var(--oc-ash); }
-.oc-head__right { display: flex; align-items: center; gap: var(--oc-s2); font-family: var(--oc-sans); font-size: 15px; color: var(--oc-ash); white-space: nowrap; font-variant-numeric: lining-nums; }
-.oc-head__code { font-weight: 700; letter-spacing: .12em; color: var(--oc-tallow); }
+.oc-stage[data-dawn="true"] .oc-head__emblem { color: #C9CFC8; }
+.oc-head__title { margin: 0; min-width: 0; font: italic 400 19px/1.15 var(--oc-fell); color: var(--oc-tallow); overflow-wrap: anywhere; } /* no nowrap, no ellipsis, ever */
+.oc-head__right { min-width: 0; max-width: min(46vw, 190px); display: flex; align-items: center; justify-content: flex-end; gap: var(--oc-s2);
+  font-family: var(--oc-sans); font-size: 15px; color: var(--oc-ash); font-variant-numeric: lining-nums; }
+
+/* ---------------- SeatChip (right of the running head; opens the Seat sheet) ---------------- */
+.oc-seat { appearance: none; border: 0; margin: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 44px; min-width: 44px; max-width: min(42vw, 168px); padding: 0 10px 0 12px; border-radius: 22px;
+  background: transparent; box-shadow: inset 0 0 0 1px var(--oc-oak-line); color: var(--oc-tallow);
+  font: 500 15px/1 var(--oc-sans); font-variant-numeric: lining-nums; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.oc-seat:focus-visible { outline: 2px solid var(--oc-flame); outline-offset: 2px; }
+.oc-seat:active { background: rgba(74,58,41,.25); }
+.oc-seat__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-seat__mark { flex: none; font-family: var(--oc-fell); font-size: 17px; color: var(--oc-vermilion); }
+.oc-seat__host { flex: none; width: 9px; height: 14px; color: var(--oc-flame); }
+.oc-stage[data-phase="night"] .oc-seat__host { color: var(--oc-ash); }
+.oc-seat__caret { flex: none; width: 10px; height: 10px; opacity: .7; }
 
 /* ---------------- Button ---------------- */
 .oc-btn { appearance: none; border: 0; margin: 0; display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -166,7 +263,6 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
   transition: transform .12s ease, opacity .2s ease; }
 .oc-btn:active:not(:disabled) { transform: translateY(1px) scale(.99); }
 .oc-btn:focus-visible { outline: 2px solid var(--oc-flame); outline-offset: 3px; }
-.oc-btn:disabled { cursor: not-allowed; opacity: .5; }
 .oc-btn--primary { background: linear-gradient(180deg,#F8C35E,var(--oc-flame-deep)); color: #1B1209; box-shadow: inset 0 1px 0 rgba(255,240,200,.6), 0 0 24px rgba(244,181,68,.2); }
 .oc-btn--night-outline { background: #1A120B; color: #F6C866; box-shadow: inset 0 0 0 1.5px #B9862F; }
 .oc-btn--quiet { min-height: var(--oc-tap); background: transparent; color: var(--oc-tallow); font-weight: 500; box-shadow: inset 0 0 0 1.5px #6E5A40; }
@@ -176,6 +272,12 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .oc-btn__icon > svg { width: 100%; height: 100%; }
 /* when the candle is out, the primary loses its flame */
 .oc-stage[data-phase="end"] .oc-btn--primary { background: transparent; color: var(--oc-tallow); box-shadow: inset 0 0 0 1.5px #8A6A3C; }
+/* at night the host's controls are outlined too: no phone lights a face across the table (DIRECTION 5) */
+.oc-stage[data-phase="night"] .oc-band__zone--host .oc-btn--primary { background: #1A120B; color: #F6C866; box-shadow: inset 0 0 0 1.5px #B9862F; }
+/* disabled = an opaque outline with dim text: never a see-through ghost, same size as enabled */
+.oc-btn:disabled, .oc-stage[data-phase] .oc-btn:disabled, .oc-layer .oc-btn:disabled {
+  cursor: not-allowed; opacity: 1; background: var(--oc-ground, #17110C); color: var(--oc-ash-dim);
+  box-shadow: inset 0 0 0 1.5px var(--oc-oak-line); font-weight: 500; }
 
 /* ---------------- RoomCode ---------------- */
 .oc-code { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -188,7 +290,7 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 /* ---------------- Peek ---------------- */
 .oc-peek { position: relative; overflow: hidden; border-radius: 5px; cursor: grab;
-  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .oc-peek:focus-visible { outline: 2px solid var(--oc-flame); outline-offset: 3px; }
 .oc-peek__cover { position: absolute; inset: 0; }
 .oc-peek__secret { position: absolute; inset: 0;
@@ -207,6 +309,15 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* role-neutral strip face: same tallow text and same pool for every role */
 .oc-peek__strip-face { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 8px 16px; background: #15100B; font-family: var(--oc-fell); font-size: 17px; line-height: 1.25; color: var(--oc-tallow); }
 .oc-peek.is-peeking .oc-peek__hint { opacity: 0; }
+/* Held faces are luminance-neutral: every role reads on the same dark ground at a similar lit
+   area x brightness, so a bright cream pool can never tell a neighbour "town card" from
+   "special card". The bright paper face is only for cards already face up before the court. */
+.oc-peek__secret .oc-face { background: #15100B; }
+.oc-peek__secret .oc-face--NOT_A_WITCH { color: #E6D2A8; }  /* outline glyph, so a lighter ink */
+.oc-peek__secret .oc-face--WITCH { color: #E2573C; }        /* filled glyph */
+.oc-peek__secret .oc-face--CONSTABLE { color: #518073; }    /* filled glyph, dimmed verdigris */
+.oc-peek__secret .oc-face .oc-face__verse { color: var(--oc-ash); }
+.oc-peek__secret .oc-face--NOT_A_WITCH .oc-face__art { height: 44%; top: 16%; }
 
 /* ---------------- TryalCard ---------------- */
 .oc-card { --w: 150px; position: relative; width: var(--w); aspect-ratio: 166 / 226; flex: none; perspective: 900px; }
@@ -247,14 +358,19 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
   background: radial-gradient(circle at 40% 35%, #4A3523, #24180E 72%);
   box-shadow: inset 0 0 0 1.5px #5B4631, inset 0 0 0 5px #2a1d12, inset 0 0 0 6px #4d3a27, 0 3px 0 #0a0705; }
 .oc-cat svg { width: 60%; height: 52%; color: #0B0806; }
+/* small tokens (rolls, chips): tallow rim and a lighter face so the silhouette reads at 20-30px */
+.oc-cat--sm { background: radial-gradient(circle at 40% 35%, #8A6A48, #5B4530 72%);
+  box-shadow: inset 0 0 0 1.5px var(--oc-tallow), 0 2px 0 #0a0705; }
+.oc-cat--sm svg { width: 70%; height: 62%; }
 
 /* ---------------- WaxSeal ---------------- */
 .oc-seal { display: inline-block; flex: none; transform: rotate(-10deg); }
 .oc-seal--stamp { animation: oc-stamp .55s cubic-bezier(.2,.9,.3,1.3) var(--oc-seal-delay, 0s) both; }
 
 /* ---------------- AccusationSlip ---------------- */
-.oc-slip { position: relative; margin: var(--oc-s3) -2px 0; padding: 14px 16px 26px; background: var(--oc-paper); color: var(--oc-ink);
-  clip-path: polygon(0 0,100% 0,100% 88%,96% 92%,91% 89%,85% 94%,79% 90%,72% 95%,64% 91%,57% 96%,49% 92%,41% 97%,33% 92%,26% 96%,18% 91%,11% 95%,5% 90%,0 94%); }
+.oc-slip { position: relative; margin: var(--oc-s3) -2px 0; padding: 14px 16px 30px; background: var(--oc-paper); color: var(--oc-ink);
+  /* the tear is a fixed 14px band at the bottom, so it never scales into tall content */
+  clip-path: polygon(0 0,100% 0,100% calc(100% - 14px),96% calc(100% - 8px),91% calc(100% - 12px),85% calc(100% - 5px),79% calc(100% - 10px),72% calc(100% - 3px),64% calc(100% - 9px),57% calc(100% - 2px),49% calc(100% - 8px),41% 100%,33% calc(100% - 8px),26% calc(100% - 3px),18% calc(100% - 10px),11% calc(100% - 4px),5% calc(100% - 11px),0 calc(100% - 5px)); }
 .oc-slip__cry { font-family: var(--oc-fell); font-size: 22px; line-height: 1.2; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-right: 40px; }
 .oc-slip__hand { width: 40px; height: 22px; flex: none; color: var(--oc-ink); }
 .oc-slip__note { font-size: var(--oc-fs-small); line-height: 1.4; color: var(--oc-ink-soft); margin: 6px 0 0; }
@@ -263,15 +379,21 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .oc-slip .oc-btn--quiet { color: var(--oc-ink); box-shadow: inset 0 0 0 1.5px #8C7458; }
 
 /* ---------------- NameRoll ---------------- */
-.oc-roll { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; column-gap: 14px; }
-.oc-roll--2 { grid-template-columns: 1fr 1fr; }
+.oc-roll { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 14px; }
+.oc-roll > li { min-width: 0; }
+.oc-roll--2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .oc-roll__row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 2px; border-bottom: 1px solid var(--oc-rule);
   width: 100%; background: transparent; border-top: 0; border-left: 0; border-right: 0; color: inherit; text-align: left; font: inherit; }
-button.oc-roll__row { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button.oc-roll__row { cursor: pointer; -webkit-tap-highlight-color: transparent; padding-left: 10px; padding-right: 10px; }
 button.oc-roll__row:focus-visible { outline: 2px solid var(--oc-flame); outline-offset: -2px; }
 .oc-roll__who { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-.oc-roll__name { font-family: var(--oc-fell); font-size: 21px; line-height: 1.1; color: var(--oc-tallow); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-roll__name { display: flex; align-items: baseline; min-width: 0; font-family: var(--oc-fell); font-size: 21px; line-height: 1.1; color: var(--oc-tallow); white-space: nowrap; }
+.oc-roll__nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.oc-roll__dagger, .oc-roll__you { flex: none; }
 .oc-roll--2 .oc-roll__name { font-size: 19px; }
+/* Narrow phones: two columns leave ~150px a name, too little once 'you', a cat token and the mark
+   share the row. One column reads better than ellipsized halves. */
+@media (max-width: 384px) { .oc-roll--2 { grid-template-columns: minmax(0, 1fr); } .oc-roll--2 .oc-roll__name { font-size: 21px; } }
 .oc-roll__status { font-family: var(--oc-sans); font-size: 14px; line-height: 1.3; color: var(--oc-ash); margin-top: 1px; }
 .oc-roll__status--accused { color: #E9B95A; }
 .oc-roll__status--accusing { color: var(--oc-tallow); }
@@ -284,9 +406,15 @@ button.oc-roll__row:focus-visible { outline: 2px solid var(--oc-flame); outline-
 /* selection is an outline + pin, never a bright fill (secret phases) */
 .oc-roll__row[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px #B9862F; border-radius: 4px; border-bottom-color: transparent; }
 .oc-roll__row[aria-pressed="true"] .oc-roll__mark { box-shadow: none; }
+/* the red thread run to the pin (DIRECTION: "a red-headed dressmaker's pin with a red thread") */
+.oc-roll__thread { position: absolute; left: 10px; right: 22px; bottom: 6px; height: 1.5px; pointer-events: none;
+  background: repeating-linear-gradient(90deg, #C8493A 0 7px, transparent 7px 11px); opacity: .85; }
 .oc-roll__row:disabled { cursor: default; opacity: .6; }
 
 /* ---------------- RecordFact ---------------- */
+/* Short phones, night picks: the explainer line moves under the names (and the sealed note), so
+   the roll starts higher; the "From the record" fact stays last. Same on every phone. */
+@media (max-height: 760px) { .oc-night-lede { order: 1; } .oc-night-lede ~ .oc-record { order: 2; } }
 .oc-record { margin: var(--oc-s4) 0 0; padding-left: 14px; border-left: 2px solid #3B2D1F; }
 .oc-record__label { font-family: var(--oc-fell); font-style: italic; font-size: 15.5px; color: var(--oc-ash); }
 .oc-record__text { font-family: var(--oc-fell); font-size: 17px; line-height: 1.4; color: #C9B795; margin: 3px 0 0; }
@@ -296,6 +424,53 @@ button.oc-roll__row:focus-visible { outline: 2px solid var(--oc-flame); outline-
 .oc-ledger li { display: flex; align-items: baseline; gap: 6px; font-size: 16px; color: var(--oc-ash); padding: 4px 0; }
 .oc-ledger li::after { content: ""; order: 1; flex: 1; border-bottom: 1.5px dotted var(--oc-oak-line); transform: translateY(-4px); }
 .oc-ledger b { order: 2; font-weight: 700; color: var(--oc-tallow); font-variant-numeric: lining-nums; }
+
+/* ---------------- Record (the clerk's record: replaces the log strip) ----------------
+   Collapsed: one ruled line at the top of the scroll region (scrolls away; never sticky, never a scroller). */
+.oc-rec { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0 0 10px; padding: 6px 0;
+  background: transparent; border: 0; border-bottom: 1px solid var(--oc-rule); color: inherit; text-align: left; cursor: pointer;
+  font: inherit; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.oc-rec:active .oc-rec__line { color: var(--oc-tallow); }
+.oc-rec__quill { width: 18px; height: 18px; flex: none; color: var(--oc-ash); }
+.oc-rec__line { flex: 1 1 auto; min-width: 0; font: 400 16px/1.3 var(--oc-fell); color: #C9B795; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.oc-rec__more { flex: none; font: 500 14.5px/1 var(--oc-sans); color: var(--oc-ash); font-variant-numeric: lining-nums; }
+.oc-rec-list { list-style: none; margin: 0; padding: 0; }
+.oc-rec-list h3 { margin: 18px 0 4px; font: italic 400 17px/1.2 var(--oc-fell); color: var(--oc-ash); }
+.oc-rec-list > li:first-child h3 { margin-top: 0; }
+.oc-rec-list ol { list-style: none; margin: 0; padding: 0; }
+.oc-rec-list ol li { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--oc-rule); font: 400 17px/1.4 var(--oc-fell); color: var(--oc-tallow); }
+.oc-rec-list time { margin-left: auto; flex: none; font: 400 14px/1 var(--oc-sans); color: var(--oc-ash-dim); font-variant-numeric: lining-nums tabular-nums; }
+.oc-rec-empty { margin: 0; font: italic 400 17px/1.4 var(--oc-fell); color: var(--oc-ash); }
+
+/* ---------------- Sheet (one modal mechanism, portaled to body-level #oc-layer) ---------------- */
+.oc-layer { position: fixed; inset: 0; z-index: var(--oc-z-layer); display: flex; align-items: flex-end; justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  background: rgba(4,3,2,.84); overscroll-behavior: contain; touch-action: none;
+  color: var(--oc-tallow); font-family: var(--oc-sans); }
+.oc-sheet { width: 100%; max-width: 480px; max-height: 100%; display: flex; flex-direction: column; outline: none; touch-action: auto;
+  background: var(--oc-soot); color: var(--oc-tallow); border-radius: 10px 10px 0 0; box-shadow: inset 0 1px 0 #3B2D1F, 0 -1px 0 var(--oc-oak-line); }
+.oc-sheet__head { flex: none; padding: 20px var(--oc-gutter) 6px; }
+.oc-sheet__kicker { margin: 0 0 4px; font: italic 400 var(--oc-fs-label)/1.2 var(--oc-fell); color: var(--oc-ash); }
+.oc-sheet__title { margin: 0; font: 400 26px/1.12 var(--oc-fell); color: var(--oc-tallow); overflow-wrap: anywhere; }
+.oc-sheet__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+  padding: 4px var(--oc-gutter) 12px; display: flex; flex-direction: column; gap: 14px; font-size: var(--oc-fs-body); line-height: 1.45; }
+.oc-sheet__body:last-child { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.oc-sheet__foot { flex: none; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--oc-rule);
+  padding: 10px var(--oc-gutter) max(16px, env(safe-area-inset-bottom)); }
+.oc-sheet__foot .oc-btn { width: 100%; }
+.oc-sheet p { margin: 0; }
+@media (min-width: 600px) { .oc-layer { align-items: center; padding: 24px; } .oc-sheet { border-radius: 10px; max-height: min(100%, 720px); } }
+@media (prefers-reduced-motion: no-preference) { .oc-sheet { animation: oc-sheet-in .18s cubic-bezier(.2,.8,.3,1) both; } }
+@keyframes oc-sheet-in { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Seat sheet bits */
+.oc-seatinfo { list-style: none; margin: 0; padding: 0; }
+.oc-seatinfo li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--oc-rule); color: var(--oc-ash); font-size: var(--oc-fs-body); }
+.oc-seatinfo b { font-weight: 500; color: var(--oc-tallow); text-align: right; }
+.oc-seatcode { display: flex; flex-direction: column; gap: 8px; }
+.oc-seatcode span { font-size: var(--oc-fs-small); color: var(--oc-ash); }
+.oc-sheet__warn { font: 400 18px/1.4 var(--oc-fell); color: var(--oc-tallow); }
 
 /* ---------------- motion ---------------- */
 @keyframes oc-flick {
@@ -310,7 +485,7 @@ button.oc-roll__row:focus-visible { outline: 2px solid var(--oc-flame); outline-
 @keyframes oc-rise { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -88; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .oc-stage *, .oc-stage *::before, .oc-stage *::after, .oc-stage, .oc-seal, .oc-card__inner, .oc-btn {
+  .oc-stage *, .oc-stage *::before, .oc-stage *::after, .oc-stage, .oc-seal, .oc-card__inner, .oc-btn, .oc-sheet {
     animation: none !important; transition: none !important;
   }
   .oc-seal--stamp { transform: rotate(-10deg); opacity: 1; }

@@ -41,10 +41,11 @@ export const NameRoll: React.FC<NameRollProps> = ({ rows, columns, onSelect, sel
         const selected = selectedId === r.id;
         const body = (
           <>
+            {selected && showMark && <span className="oc-roll__thread" aria-hidden="true" />}
             <span className="oc-roll__who">
               <span className="oc-roll__name">
                 {r.dead && <span className="oc-roll__dagger" aria-label="dead">†</span>}
-                {r.name}
+                <span className="oc-roll__nm">{r.name}</span>
                 {r.you && <span className="oc-roll__you">you</span>}
               </span>
               {r.status && <span className={`oc-roll__status oc-roll__status--${r.tone ?? 'plain'}`}>{r.status}</span>}

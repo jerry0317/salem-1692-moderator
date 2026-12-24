@@ -1,9 +1,10 @@
 import { GameState } from '../types';
+import { randomId } from '../logic/random';
 
 const STORAGE_KEY = 'salem1692_session';
 
 interface SessionData {
-  playerId: string;        // Persistent player/peer ID
+  playerId: string;        // Seat id (players[].id). For the host, also the room code it opened.
   playerName: string;
   roomId: string;          // Room they were in
   isHost: boolean;
@@ -14,11 +15,9 @@ interface SessionData {
 
 const SESSION_EXPIRY_MS = 12 * 60 * 60 * 1000; // 12 hours (refreshed on every state update)
 
-/**
- * Generate a short random ID for peer connections
- */
+/** Placeholder seat id until the host assigns one (a client's real seat id comes in WELCOME). */
 function generatePlayerId(): string {
-  return Math.random().toString(36).substring(2, 6).toUpperCase();
+  return `s${randomId(11)}`;
 }
 
 /**
