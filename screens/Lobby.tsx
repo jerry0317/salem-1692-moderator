@@ -11,6 +11,17 @@ const LOBBY_CSS = `
 .oc-lb-house { display: block; margin: 8px auto 0; width: 150px; height: 84px; color: #6E5A40; }
 .oc-lb-title { font-family: var(--oc-fell); font-size: 64px; line-height: .9; margin-top: 6px; color: var(--oc-tallow); letter-spacing: -.01em; }
 .oc-lb-year { font-family: var(--oc-fell); font-size: 34px; line-height: 1; margin-top: 2px; color: var(--oc-tallow); }
+/* Short phones (Safari with its bars): tighten the title page so the join form fits without scrolling. */
+@media (max-height: 760px) {
+  .oc-lb-house { width: 110px; height: 62px; margin-top: 0; }
+  .oc-lb-title { font-size: 50px; }
+  .oc-lb-year { font-size: 26px; }
+  .oc-lb-imprint, .oc-lb-lede { margin-top: 4px !important; margin-bottom: 4px !important; }
+}
+@media (max-height: 680px) {
+  .oc-lb-house { display: none; }
+  .oc-lb-lede { display: none; }
+}
 .oc-lb-imprint { font-family: var(--oc-fell); font-style: italic; font-size: 17px; color: var(--oc-ash); margin-top: 8px; }
 .oc-lb-fleuron { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 12px auto 0; color: #6b5a44; }
 .oc-lb-fleuron i { display: block; width: 54px; height: 1px; background: currentColor; }

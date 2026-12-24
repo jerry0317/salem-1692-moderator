@@ -67,6 +67,8 @@ html, body {
   font-variant-numeric: lining-nums;
 }
 body { margin: 0; }
+/* The stage owns scrolling: stop the whole page rubber-banding on iOS. */
+html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 .oc-fell { font-family: var(--oc-fell); }
 .oc-sans { font-family: var(--oc-sans); font-variant-numeric: lining-nums; }
@@ -108,10 +110,15 @@ body { margin: 0; }
 .oc-stage__scroll::-webkit-scrollbar { width: 6px; }
 .oc-stage__scroll::-webkit-scrollbar-thumb { background: var(--oc-oak-line); border-radius: 3px; }
 .oc-stage__band {
-  flex: none; display: flex; align-items: flex-end; gap: var(--oc-s3);
+  flex: none; display: flex; align-items: flex-end; gap: var(--oc-s3); position: relative;
   padding: var(--oc-s2) var(--oc-gutter) max(12px, env(safe-area-inset-bottom));
   border-top: 1px solid rgba(74,58,41,.35);
-  background: linear-gradient(180deg, transparent, rgba(0,0,0,.18));
+  /* Solid, so scrolled text never shows through behind the buttons. */
+  background: var(--oc-ground);
+}
+.oc-stage__band::before { /* soft fade where the scroll region meets the band */
+  content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 18px; pointer-events: none;
+  background: linear-gradient(180deg, transparent, var(--oc-ground));
 }
 .oc-stage__actions { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .oc-stage__actions:empty { display: none; }
