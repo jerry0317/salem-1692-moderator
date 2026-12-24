@@ -469,6 +469,12 @@ button.oc-roll__row:focus-visible { outline: 2px solid var(--oc-flame); outline-
 .oc-seatinfo li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--oc-rule); color: var(--oc-ash); font-size: var(--oc-fs-body); }
 .oc-seatinfo b { font-weight: 500; color: var(--oc-tallow); text-align: right; }
 .oc-seatcode { display: flex; flex-direction: column; gap: 8px; }
+.oc-reseat { margin: 4px 0 16px; border-top: 1px solid var(--oc-rule); }
+.oc-reseat__lead { margin: 10px 0 2px; font: italic 400 17px/1.2 var(--oc-fell); color: var(--oc-ash); }
+.oc-reseat__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--oc-rule); }
+.oc-reseat__txt { min-width: 0; display: flex; flex-direction: column; }
+.oc-reseat__txt b { font: 400 19px/1.2 var(--oc-fell); color: var(--oc-tallow); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-reseat__txt span { font-size: var(--oc-fs-small); color: var(--oc-ash); }
 .oc-seatcode span { font-size: var(--oc-fs-small); color: var(--oc-ash); }
 .oc-sheet__warn { font: 400 18px/1.4 var(--oc-fell); color: var(--oc-tallow); }
 

@@ -18,7 +18,7 @@ import { welcomeWires, markSent, planUpdates, Outbox } from './logic/broadcast';
 import { seal, sealAction, SMALL_BUCKET } from './logic/wire';
 import {
   makeToken, makeSeatId, makeNonce, hostProof, seatProof, proofMatches, peekGhost as peekGhostLogic,
-  hostJoin, hostRejoinHello, hostRejoinFinish, hostLeave, hostDisconnect, unbindConnection,
+  hostJoin, hostToggleReopen, hostRejoinHello, hostRejoinFinish, hostLeave, hostDisconnect, unbindConnection,
   seatOfConnection, restoreHostState, expireUnclaimedSeats, PendingChallenge, SeatResult,
 } from './logic/session';
 import { CandleStage, RunningHead, Sheet, Button } from './ui';
@@ -820,6 +820,10 @@ const App: React.FC = () => {
           ghosts={ghosts}
           roomId={viewState.roomId}
           onLeave={leaveGame}
+          offlineSeats={isHost && phase !== GamePhase.LOBBY ? gameState.players
+            .filter(p => !p.isHost && !p.isGhost && p.isDisconnected)
+            .map(p => ({ id: p.id, name: p.name, reopened: (gameState.reopenedSeats || []).includes(p.id) })) : undefined}
+          onToggleReopen={isHost ? (id: string) => commit(prev => hostToggleReopen(prev, id)) : undefined}
         />
       ) : undefined}
     />
