@@ -93,6 +93,8 @@ export interface GameState {
   winner?: 'TOWN_WIN' | 'WITCH_WIN' | null;  // Set when phase becomes GAME_OVER
   losers?: string[];  // Player ids who lose despite being on the winning team (last converted Townsperson, R10.2)
   playerTokens?: Record<string, string>;  // HOST ONLY: per-player rejoin secret. Never sent to clients.
+  /** HOST ONLY: offline seats the host reopened; the next mid-game JOIN with that seat's name takes it. Never sent to clients. */
+  reopenedSeats?: string[];
   /**
    * Public count of accepted taps in secret steps (night choices, seals, Conspiracy picks). Every
    * phone's view carries it, so every accepted tap changes every view the same way: no phone's

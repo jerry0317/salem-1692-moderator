@@ -113,10 +113,13 @@ export interface SeatMenuProps {
   ghosts?: number;
   roomId?: string;
   onLeave: () => void;
+  /** Host only, mid-game: offline seats, and whether each is reopened for a JOIN under its name. */
+  offlineSeats?: { id: string; name: string; reopened: boolean }[];
+  onToggleReopen?: (seatId: string) => void;
 }
 
 /** Name chip (≥44px) that opens the Seat sheet: seat, room code for rejoining, and Leave behind a confirm. */
-export const SeatMenu: React.FC<SeatMenuProps> = ({ me, seat, seats, isHost, isSmallGame, ghosts = 0, roomId, onLeave }) => {
+export const SeatMenu: React.FC<SeatMenuProps> = ({ me, seat, seats, isHost, isSmallGame, ghosts = 0, roomId, onLeave, offlineSeats = [], onToggleReopen }) => {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const close = () => { setOpen(false); setConfirming(false); };
@@ -158,6 +161,24 @@ export const SeatMenu: React.FC<SeatMenuProps> = ({ me, seat, seats, isHost, isS
                 <li>Table <b>Small game: {realPlayers} players and {ghosts} {ghosts === 1 ? 'ghost' : 'ghosts'}</b></li>
               )}
             </ul>
+            {isHost && onToggleReopen && offlineSeats.length > 0 && (
+              <div className="oc-reseat">
+                <p className="oc-reseat__lead">Offline seats</p>
+                {offlineSeats.map(s => (
+                  <div key={s.id} className="oc-reseat__row">
+                    <span className="oc-reseat__txt">
+                      <b>{s.name}</b>
+                      <span>{s.reopened
+                        ? `Open: they join with this room code and the name “${s.name}”.`
+                        : 'Left, or lost their phone’s seat.'}</span>
+                    </span>
+                    <Button variant="quiet" small onClick={() => onToggleReopen(s.id)}>
+                      {s.reopened ? 'Close seat' : 'Let back in'}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
             {roomId && (
               <div className="oc-seatcode">
                 <RoomCode code={roomId} size="sm" />

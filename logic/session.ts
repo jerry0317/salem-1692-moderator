@@ -61,10 +61,31 @@ export const seatOfConnection = (state: GameState, connId: string): Player | und
 export function hostJoin(state: GameState, connId: string, rawName: unknown, seatId: string, token: string): SeatResult {
   const mine = seatOfConnection(state, connId);
   if (mine) return { state, welcome: { seatId: mine.id, token: state.playerTokens?.[mine.id] } };
-  if (state.phase !== GamePhase.LOBBY) {
-    return refuse(state, 'started', 'This game has already started. Reopen the game on the phone you joined with to take your seat again.');
-  }
   const name = String(rawName ?? '').replace(/\s+/g, ' ').trim().slice(0, 24);
+  if (state.phase !== GamePhase.LOBBY) {
+    // Mid-game, only a seat the host reopened can be taken, by a JOIN under that seat's name.
+    const seat = name ? state.players.find(p =>
+      (state.reopenedSeats || []).includes(p.id) && p.isDisconnected && !p.isHost && !p.isGhost &&
+      p.name.toLowerCase() === name.toLowerCase()) : undefined;
+    if (!seat) {
+      return refuse(state, 'started', 'This game has already started. Reopen the game on the phone you joined with. If that seat was lost, ask the host to let you back in, then join again with the same name.');
+    }
+    return {
+      state: {
+        ...state,
+        players: state.players.map(p => {
+          if (p.id === seat.id) return { ...p, peerId: connId, isDisconnected: false };
+          if (p.peerId === connId) return { ...p, peerId: '', isDisconnected: true };
+          return p;
+        }),
+        // A fresh token: whatever the old phone held no longer opens this seat.
+        playerTokens: { ...(state.playerTokens || {}), [seat.id]: token },
+        reopenedSeats: (state.reopenedSeats || []).filter(id => id !== seat.id),
+        logs: [...state.logs, createLog(`${seat.name} took their seat again.`)],
+      },
+      welcome: { seatId: seat.id, token },
+    };
+  }
   if (!name) return refuse(state, 'name', 'Please write your name first.');
   if (state.players.some(p => p.name.toLowerCase() === name.toLowerCase())) {
     return refuse(state, 'name-taken', `Someone at this table is already called ${name}. Add an initial or use a nickname.`);
@@ -85,6 +106,19 @@ export function hostJoin(state: GameState, connId: string, rawName: unknown, sea
     },
     welcome: { seatId, token },
   };
+}
+
+/**
+ * Host only: reopen an offline seat (a player who tapped Leave by mistake, or whose phone or
+ * browser lost the game). The next mid-game JOIN with that seat's exact name takes it over.
+ * Calling it again closes the seat.
+ */
+export function hostToggleReopen(state: GameState, seatId: string): GameState {
+  const open = state.reopenedSeats || [];
+  if (open.includes(seatId)) return { ...state, reopenedSeats: open.filter(id => id !== seatId) };
+  const seat = state.players.find(p => p.id === seatId && !p.isHost && !p.isGhost && p.isDisconnected);
+  if (!seat) return state;
+  return { ...state, reopenedSeats: [...open, seat.id] };
 }
 
 /** A seat that can be reclaimed with the handshake: a real, non-host seat with a token. */

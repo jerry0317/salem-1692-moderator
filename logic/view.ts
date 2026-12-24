@@ -65,6 +65,7 @@ export function redactStateFor(state: GameState, viewerId: string): GameState {
       .map(sel => sel.playerId === viewerId ? { ...sel } : { playerId: sel.playerId, selectedCardId: '' }),
   };
   delete view.playerTokens;
+  delete view.reopenedSeats;
   delete view.fakeSeals;
   return view;
 }
