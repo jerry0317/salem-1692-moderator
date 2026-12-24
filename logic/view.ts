@@ -6,6 +6,7 @@
  *  - the night target only to witches during the night, and to everyone at Night Resolution
  *  - the Gavel only to the current Constable until it is placed in view at the Confession step (R7.6)
  *  - fake-vote tallies only at Game Over; others' conspiracy card picks never
+ *  - the Black Cat only to witches until the first night ends
  *  - host-only secrets (rejoin tokens) never
  */
 
@@ -24,6 +25,8 @@ export function redactStateFor(state: GameState, viewerId: string): GameState {
     return {
       ...p,
       hasRevealedWitch: own || viewerIsWitch || over ? p.hasRevealedWitch : false,
+      // The Black Cat is placed in secret on the first night: only the coven sees it before Day (R5).
+      hasBlackCat: state.phase === GamePhase.NIGHT_INITIAL_WITCH && !viewerIsWitch ? false : p.hasBlackCat,
       cards: p.cards.map((c, i) => (own || c.isRevealed || over)
         ? { ...c }
         // Hidden cards keep a stable-for-now id so the viewer can still pick one (Conspiracy, accusation)

@@ -373,7 +373,7 @@ export const Night: React.FC<NightProps> = ({
           <Note>
             <HostReady ready={allConfirmed} readyText="Everyone has chosen." waitText="Waiting for confessions..." />
             <p className="oc-small" style={{ margin: '6px 0 10px' }}>Let the hourglass run out, then end the confession period.</p>
-            <Button variant="primary" className="w-full" onClick={advancePhase}>End confession period</Button>
+            <Button variant="primary" className="w-full" onClick={advancePhase} disabled={!allConfirmed}>{allConfirmed ? 'End confession period' : 'Waiting for everyone to choose'}</Button>
           </Note>
         )}
         {!isHost && <p className="oc-small" style={{ margin: 0 }}>The host ends the confession period when the hourglass runs out.</p>}
