@@ -8,10 +8,11 @@ interface SessionData {
   roomId: string;          // Room they were in
   isHost: boolean;
   gameState?: GameState;   // Only stored for host
+  token?: string;          // Secret seat token issued by the host in WELCOME (clients)
   timestamp: number;       // When session was last updated
 }
 
-const SESSION_EXPIRY_MS = 30 * 60 * 1000; // 30 minutes
+const SESSION_EXPIRY_MS = 12 * 60 * 60 * 1000; // 12 hours (refreshed on every state update)
 
 /**
  * Generate a short random ID for peer connections
@@ -32,6 +33,7 @@ export function saveSession(data: Partial<SessionData>): void {
       roomId: data.roomId ?? existing?.roomId ?? '',
       isHost: data.isHost ?? existing?.isHost ?? false,
       gameState: data.gameState ?? existing?.gameState,
+      token: data.token ?? existing?.token,
       timestamp: Date.now(),
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
@@ -80,4 +82,11 @@ export function clearSession(): void {
  */
 export function saveGameState(gameState: GameState): void {
   saveSession({ gameState });
+}
+
+/**
+ * Refresh the session timestamp (clients call this on each state update so long games don't expire).
+ */
+export function touchSession(): void {
+  if (loadSession()) saveSession({});
 }

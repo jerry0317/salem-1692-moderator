@@ -70,6 +70,8 @@ export class PeerService {
 
     conn.on('close', () => {
       console.log('Connection closed: ' + conn.peer);
+      // A late close from an older connection must not tear down a newer one for the same peer.
+      if (this.connections.has(conn.peer) && this.connections.get(conn.peer) !== conn) return;
       this.connections.delete(conn.peer);
 
       // Notify about disconnection

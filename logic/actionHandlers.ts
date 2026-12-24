@@ -1,392 +1,201 @@
 /**
  * Action handlers for game state updates.
- * This module contains pure functions that process player actions
- * and return updated game state.
+ * Pure: never mutates the input state. Every action is authorised against the sender's
+ * player id (resolved by the host from the connection), the phase and the sender's role.
+ * A rejected action returns the input state unchanged (same reference).
  */
 
-import { GameState, GamePhase, Card, CardType, LogEntry } from '../types';
-import { checkWinCondition, shuffle } from '../utils/gameLogic';
+import { GameState, GamePhase, CardType, WitchVote } from '../types';
+import { getRandomMessage, WITCH_FOUND_MESSAGES, ALL_CARDS_REVEALED_MESSAGES } from '../constants';
 import {
-  getRandomMessage, WITCH_FOUND_MESSAGES, ALL_CARDS_REVEALED_MESSAGES
-} from '../constants';
+  cloneState, createLog, revealCard, applyWinCheck, isWitchTeam, holdsActiveConstable,
+  getLeftNeighborId, hiddenCards, reshuffleHidden, witchConsensusTarget, completeConspiracy,
+  conspiracyPickers,
+} from './rules';
+import { applyNightDamage } from './phaseTransitions';
 
-// Helper to create a log entry
-const createLog = (message: string): LogEntry => ({
-  id: Date.now().toString() + Math.random().toString(36).substring(2, 5),
-  message,
-  timestamp: Date.now()
-});
+const NIGHT_PHASES = new Set<GamePhase>([
+  GamePhase.NIGHT_INITIAL_WITCH, GamePhase.NIGHT_WITCH_VOTE,
+  GamePhase.NIGHT_CONSTABLE, GamePhase.NIGHT_CONFESSION,
+]);
 
-/**
- * Process a player action and return the updated game state.
- * This is a pure function - it does not mutate the input state.
- */
+const confirm = (s: GameState, playerId: string) => {
+  if (!s.nightConfirmations.includes(playerId)) s.nightConfirmations = [...s.nightConfirmations, playerId];
+};
+
+/** Record a witch vote; ghost witch-team members always mirror the latest real vote (R12.5). */
+const recordWitchVote = (s: GameState, voterId: string, targetId: string): void => {
+  const voter = s.players.find(p => p.id === voterId)!;
+  const target = s.players.find(p => p.id === targetId)!;
+  const votes: WitchVote[] = s.witchVotes.filter(v => v.voterId !== voterId && !s.players.find(p => p.id === v.voterId)?.isGhost);
+  votes.push({ voterId, witchName: voter.name, targetId, targetName: target.name });
+  for (const ghost of s.players.filter(p => p.isGhost && p.hasRevealedWitch && !p.isDead)) {
+    votes.push({ voterId: ghost.id, witchName: ghost.name, targetId, targetName: target.name });
+  }
+  s.witchVotes = votes;
+};
+
 export function processPlayerAction(
   state: GameState,
   playerId: string,
   action: string,
   data: any
 ): GameState {
-  let updates = { ...state };
-  let logs = [...state.logs];
+  const s = cloneState(state);
+  const me = s.players.find(p => p.id === playerId);
+  // Only seated, real players can act; nothing happens in LOBBY or after the game.
+  if (!me || me.isGhost) return state;
+  if (s.phase === GamePhase.LOBBY || s.phase === GamePhase.GAME_OVER) return state;
+  data = data || {};
+  const alive = !me.isDead;
+  const findAlive = (id: any) => s.players.find(p => p.id === id && !p.isDead);
 
-  if (action === 'ACCUSE_START') {
-    // Player starts an accusation against another player
-    const accuser = updates.players.find(p => p.id === playerId);
-    const target = updates.players.find(p => p.id === data.targetId);
-    if (accuser && target && !target.isDead) {
-      // If target is a ghost, auto-accept (ghosts can't respond)
-      const isGhostTarget = target.isGhost;
-      updates.pendingAccusation = {
-        accuserId: playerId,
-        accuserName: accuser.name,
-        targetId: data.targetId,
-        targetName: target.name,
-        accepted: isGhostTarget // Auto-accept for ghosts
+  switch (action) {
+    case 'ACCUSE_START': {
+      const target = findAlive(data.targetId);
+      if (s.phase !== GamePhase.DAY || !alive || !target || target.id === me.id || s.pendingAccusation) return state;
+      s.pendingAccusation = {
+        accuserId: me.id, accuserName: me.name, targetId: target.id, targetName: target.name,
+        accepted: !!target.isGhost, // ghosts cannot object
       };
-      logs.push(createLog(`${accuser.name} accuses ${target.name}!`));
-      if (isGhostTarget) {
-        logs.push(createLog(`The ghost cannot object...`));
+      s.logs.push(createLog(`${me.name} accuses ${target.name}!`));
+      if (target.isGhost) s.logs.push(createLog('The ghost cannot object...'));
+      break;
+    }
+    case 'ACCUSE_ACCEPT': {
+      if (!s.pendingAccusation || s.pendingAccusation.targetId !== me.id || s.pendingAccusation.accepted) return state;
+      s.pendingAccusation = { ...s.pendingAccusation, accepted: true };
+      s.logs.push(createLog(`${s.pendingAccusation.targetName} accepts the accusation.`));
+      break;
+    }
+    case 'ACCUSE_CANCEL': {
+      const pa = s.pendingAccusation;
+      if (!pa) return state;
+      if (pa.accuserId !== me.id && pa.targetId !== me.id && !me.isHost) return state;
+      s.logs.push(createLog(`Accusation against ${pa.targetName} was withdrawn.`));
+      s.pendingAccusation = null;
+      break;
+    }
+    case 'ACCUSE_REVEAL': {
+      const pa = s.pendingAccusation;
+      if (s.phase !== GamePhase.DAY || !pa?.accepted || pa.accuserId !== me.id) return state;
+      const target = findAlive(pa.targetId);
+      const card = target?.cards.find(c => c.id === data.cardId && !c.isRevealed);
+      if (!target || !card) return state;
+      s.logs.push(createLog(`${target.name} revealed ${card.type}!`));
+      const died = revealCard(s, target, card);
+      if (card.type === CardType.WITCH && died) s.logs.push(createLog(getRandomMessage(WITCH_FOUND_MESSAGES, target.name)));
+      else if (died) s.logs.push(createLog(getRandomMessage(ALL_CARDS_REVEALED_MESSAGES, target.name)));
+      s.pendingAccusation = null;
+      break;
+    }
+    case 'NIGHT_CONFIRM': {
+      if (!NIGHT_PHASES.has(s.phase) || !alive || s.nightConfirmations.includes(me.id)) return state;
+      confirm(s, me.id);
+      if (data.fakeTargetId && s.players.some(p => p.id === data.fakeTargetId)) {
+        s.fakeVotes = { ...s.fakeVotes, [data.fakeTargetId]: (s.fakeVotes[data.fakeTargetId] || 0) + 1 };
       }
+      break;
     }
-  } else if (action === 'ACCUSE_ACCEPT') {
-    // Target accepts the accusation
-    if (updates.pendingAccusation && updates.pendingAccusation.targetId === playerId) {
-      updates.pendingAccusation = { ...updates.pendingAccusation, accepted: true };
-      logs.push(createLog(`${updates.pendingAccusation.targetName} accepts the accusation.`));
+    case 'BLACK_CAT': {
+      const target = findAlive(data.targetId);
+      if (s.phase !== GamePhase.NIGHT_INITIAL_WITCH || !alive || !isWitchTeam(me) || !target) return state;
+      recordWitchVote(s, me.id, target.id);
+      const agreed = witchConsensusTarget(s.witchVotes);
+      s.players.forEach(p => { p.hasBlackCat = !!agreed && p.id === agreed; });
+      confirm(s, me.id);
+      break;
     }
-  } else if (action === 'ACCUSE_CANCEL') {
-    // Cancel the pending accusation
-    if (updates.pendingAccusation) {
-      logs.push(createLog(`Accusation against ${updates.pendingAccusation.targetName} was withdrawn.`));
-      updates.pendingAccusation = null;
+    case 'KILL_VOTE': {
+      const target = findAlive(data.targetId);
+      if (s.phase !== GamePhase.NIGHT_WITCH_VOTE || !alive || !isWitchTeam(me) || !target) return state;
+      recordWitchVote(s, me.id, target.id);
+      // Witches must agree (R7.4 guidance); disagreement leaves no target until they re-point.
+      s.nightKillTargetId = witchConsensusTarget(s.witchVotes);
+      confirm(s, me.id);
+      break;
     }
-  } else if (action === 'ACCUSE_REVEAL') {
-    // Accuser selects which card to reveal (only after target accepted)
-    if (updates.pendingAccusation?.accepted && updates.pendingAccusation.accuserId === playerId) {
-      const targetPlayer = updates.players.find(p => p.id === updates.pendingAccusation!.targetId);
-      if (targetPlayer) {
-        const card = targetPlayer.cards.find(c => c.id === data.cardId);
-        if (card && !card.isRevealed) {
-          card.isRevealed = true;
-          logs.push(createLog(`${targetPlayer.name} revealed ${card.type}!`));
-
-          if (card.type === CardType.WITCH) {
-            logs.push(createLog(getRandomMessage(WITCH_FOUND_MESSAGES, targetPlayer.name)));
-            targetPlayer.isDead = true;
-            targetPlayer.cards.forEach(c => c.isRevealed = true);
-          } else {
-            // Check if all cards revealed
-            if (targetPlayer.cards.every(c => c.isRevealed)) {
-              targetPlayer.isDead = true;
-              logs.push(createLog(getRandomMessage(ALL_CARDS_REVEALED_MESSAGES, targetPlayer.name)));
-            }
-          }
-
-          // Clear the pending accusation
-          updates.pendingAccusation = null;
-        }
-      }
+    case 'GUARD_VOTE': {
+      const target = findAlive(data.targetId);
+      if (s.phase !== GamePhase.NIGHT_CONSTABLE || !holdsActiveConstable(me) || !target) return state;
+      if (target.id === me.id && !s.isSmallGameMode) return state; // self-protect only in 2-3p (R12.6)
+      s.constableGuardId = target.id;
+      confirm(s, me.id);
+      break;
     }
-  } else if (action === 'NIGHT_CONFIRM') {
-    // Non-voter confirms they've "made their selection" (fake vote for privacy)
-    if (!updates.nightConfirmations.includes(playerId)) {
-      updates.nightConfirmations = [...updates.nightConfirmations, playerId];
-      // Track fake votes for fun (synced to all players)
-      if (data.fakeTargetId) {
-        updates.fakeVotes = {
-          ...updates.fakeVotes,
-          [data.fakeTargetId]: (updates.fakeVotes[data.fakeTargetId] || 0) + 1
-        };
-      }
+    case 'GUARD_SKIP': {
+      if (s.phase !== GamePhase.NIGHT_CONSTABLE || !holdsActiveConstable(me) || !s.isSmallGameMode) return state;
+      s.constableGuardId = 'SKIP';
+      confirm(s, me.id);
+      break;
     }
-  } else if (action === 'BLACK_CAT') {
-    // Track individual witch votes for Black Cat placement (same as kill vote)
-    const voter = updates.players.find(p => p.id === playerId);
-    const target = updates.players.find(p => p.id === data.targetId);
-
-    if (voter && target) {
-      // Remove any existing vote from this witch
-      const existingVotes = updates.witchVotes.filter(v => v.voterId !== playerId);
-      updates.witchVotes = [
-        ...existingVotes,
-        {
-          voterId: playerId,
-          witchName: voter.name,
-          targetId: data.targetId,
-          targetName: target.name
-        }
+    case 'SELF_REVEAL': {
+      // Confession: only within the confession window, own hidden card (R7.6).
+      if (s.phase !== GamePhase.NIGHT_CONFESSION || !alive) return state;
+      const card = me.cards.find(c => c.id === data.cardId && !c.isRevealed);
+      if (!card) return state;
+      s.logs.push(createLog(`${me.name} confessed to seek safety.`));
+      const died = revealCard(s, me, card);
+      if (!died) me.immune = true;
+      else s.logs.push(createLog(card.type === CardType.WITCH
+        ? getRandomMessage(WITCH_FOUND_MESSAGES, me.name)
+        : getRandomMessage(ALL_CARDS_REVEALED_MESSAGES, me.name)));
+      confirm(s, me.id);
+      break;
+    }
+    case 'CONFESSION_PASS': {
+      if (s.phase !== GamePhase.NIGHT_CONFESSION || !alive || s.nightConfirmations.includes(me.id)) return state;
+      confirm(s, me.id);
+      break;
+    }
+    case 'SHUFFLE_HAND': {
+      me.cards = reshuffleHidden(me);
+      break;
+    }
+    case 'SHUFFLE_GHOST': {
+      const ghost = s.players.find(p => p.id === data.ghostId && p.isGhost && !p.isDead);
+      if (!ghost || !alive || !s.isSmallGameMode) return state;
+      ghost.cards = reshuffleHidden(ghost);
+      break;
+    }
+    case 'NIGHT_DAMAGE_SELECT': {
+      const sel = s.nightDamageSelection;
+      if (s.phase !== GamePhase.NIGHT_RESOLUTION || !sel || (sel.chooserId !== me.id && !me.isHost)) return state;
+      const next = applyNightDamage(state, Array.isArray(data.cardIds) ? data.cardIds : []);
+      return next;
+    }
+    case 'TRIGGER_CONSPIRACY': {
+      if (s.phase !== GamePhase.DAY || !me.isHost) return state;
+      s.phase = GamePhase.CONSPIRACY;
+      s.conspiracySelections = [];
+      s.pendingAccusation = null;
+      s.logs.push(createLog('Conspiracy begins! Each player selects a hidden card from their left neighbor.'));
+      // Nobody able to pick (e.g. everyone else has no hidden cards): finish straight away.
+      if (conspiracyPickers(s).length === 0) return completeConspiracy(s);
+      return s;
+    }
+    case 'CONSPIRACY_SELECT':
+    case 'CONSPIRACY_SELECT_FOR_OTHER': {
+      if (s.phase !== GamePhase.CONSPIRACY) return state;
+      const forId = action === 'CONSPIRACY_SELECT_FOR_OTHER' ? data.forPlayerId : me.id;
+      if (action === 'CONSPIRACY_SELECT_FOR_OTHER' && !me.isHost) return state;
+      const picker = findAlive(forId);
+      if (!picker || picker.isGhost) return state;
+      const left = s.players.find(p => p.id === getLeftNeighborId(s.players, picker.id));
+      if (!left || !hiddenCards(left).some(c => c.id === data.cardId)) return state;
+      s.conspiracySelections = [
+        ...s.conspiracySelections.filter(x => x.playerId !== picker.id),
+        { playerId: picker.id, selectedCardId: data.cardId },
       ];
-
-      // Auto-add votes for ghost witches (they match the real witch's vote)
-      const ghostWitches = updates.players.filter(p => p.isGhost && p.hasRevealedWitch && !p.isDead);
-      for (const ghost of ghostWitches) {
-        if (!updates.witchVotes.some(v => v.voterId === ghost.id)) {
-          updates.witchVotes.push({
-            voterId: ghost.id,
-            witchName: ghost.name,
-            targetId: data.targetId,
-            targetName: target.name
-          });
-        }
+      const pickers = conspiracyPickers(s).filter(p => !p.isDisconnected);
+      if (pickers.every(p => s.conspiracySelections.some(x => x.playerId === p.id))) {
+        return completeConspiracy(s);
       }
-
-      // Apply the Black Cat placement (last vote wins, host can wait for consensus)
-      updates.players = updates.players.map(p => ({
-        ...p,
-        hasBlackCat: p.id === data.targetId
-      }));
-      // Note: No log message to avoid revealing witch voting patterns
-
-      // Also count as confirmation
-      if (!updates.nightConfirmations.includes(playerId)) {
-        updates.nightConfirmations = [...updates.nightConfirmations, playerId];
-      }
+      return s;
     }
-  } else if (action === 'KILL_VOTE') {
-    // Track individual witch votes for coordination
-    const voter = updates.players.find(p => p.id === playerId);
-    const target = updates.players.find(p => p.id === data.targetId);
-
-    if (voter && target) {
-      // Remove any existing vote from this witch
-      const existingVotes = updates.witchVotes.filter(v => v.voterId !== playerId);
-      updates.witchVotes = [
-        ...existingVotes,
-        {
-          voterId: playerId,
-          witchName: voter.name,
-          targetId: data.targetId,
-          targetName: target.name
-        }
-      ];
-
-      // Auto-add votes for ghost witches (they match the real witch's vote)
-      const ghostWitches = updates.players.filter(p => p.isGhost && p.hasRevealedWitch && !p.isDead);
-      for (const ghost of ghostWitches) {
-        if (!updates.witchVotes.some(v => v.voterId === ghost.id)) {
-          updates.witchVotes.push({
-            voterId: ghost.id,
-            witchName: ghost.name,
-            targetId: data.targetId,
-            targetName: target.name
-          });
-        }
-      }
-
-      // Also set nightKillTargetId to the most recent vote (host can override)
-      updates.nightKillTargetId = data.targetId;
-
-      // Also count as confirmation
-      if (!updates.nightConfirmations.includes(playerId)) {
-        updates.nightConfirmations = [...updates.nightConfirmations, playerId];
-      }
-    }
-  } else if (action === 'GUARD_VOTE') {
-    updates.constableGuardId = data.targetId;
-    // Also count as confirmation
-    if (!updates.nightConfirmations.includes(playerId)) {
-      updates.nightConfirmations = [...updates.nightConfirmations, playerId];
-    }
-  } else if (action === 'GUARD_SKIP') {
-    // Small game mode: Constable can choose not to protect anyone
-    updates.constableGuardId = 'SKIP';
-    // Also count as confirmation
-    if (!updates.nightConfirmations.includes(playerId)) {
-      updates.nightConfirmations = [...updates.nightConfirmations, playerId];
-    }
-  } else if (action === 'SELF_REVEAL') {
-    const player = updates.players.find(p => p.id === playerId);
-    if (player) {
-      const card = player.cards.find(c => c.id === data.cardId);
-      if (card) {
-        card.isRevealed = true;
-        player.immune = true; // Immune for this night
-        logs.push(createLog(`${player.name} confessed to seek safety.`));
-      }
-    }
-    // Also count as confirmation (whether they confessed or not, they've made their choice)
-    if (!updates.nightConfirmations.includes(playerId)) {
-      updates.nightConfirmations = [...updates.nightConfirmations, playerId];
-    }
-  } else if (action === 'CONFESSION_PASS') {
-    // Player chooses not to confess - still counts as confirmation
-    if (!updates.nightConfirmations.includes(playerId)) {
-      updates.nightConfirmations = [...updates.nightConfirmations, playerId];
-    }
-  } else if (action === 'SHUFFLE_HAND') {
-    // Player shuffles only their hidden cards (revealed stay separate)
-    const player = updates.players.find(p => p.id === playerId);
-    if (player) {
-      const hiddenCards = player.cards.filter(c => !c.isRevealed);
-      const revealedCards = player.cards.filter(c => c.isRevealed);
-      player.cards = [...shuffle(hiddenCards), ...revealedCards];
-    }
-  } else if (action === 'SHUFFLE_GHOST') {
-    // Small game mode: Shuffle a ghost's hidden cards after peeking
-    const ghost = updates.players.find(p => p.id === data.ghostId && p.isGhost);
-    if (ghost) {
-      const hiddenCards = ghost.cards.filter(c => !c.isRevealed);
-      const revealedCards = ghost.cards.filter(c => c.isRevealed);
-      ghost.cards = [...shuffle(hiddenCards), ...revealedCards];
-    }
-  } else if (action === 'NIGHT_DAMAGE_SELECT') {
-    // Small game mode: Left neighbor selects cards to reveal for night damage
-    if (updates.nightDamageSelection && updates.nightDamageSelection.chooserId === playerId) {
-      const targetId = updates.nightDamageSelection.targetId;
-      const selectedCardIds = data.cardIds as string[];
-      const targetPlayer = updates.players.find(p => p.id === targetId);
-
-      // Reveal the selected cards
-      updates.players = updates.players.map(p => {
-        if (p.id !== targetId) return p;
-
-        const newCards = p.cards.map(c => ({
-          ...c,
-          isRevealed: selectedCardIds.includes(c.id) ? true : c.isRevealed
-        }));
-
-        const allRevealed = newCards.every(c => c.isRevealed);
-
-        return {
-          ...p,
-          cards: newCards,
-          isDead: allRevealed
-        };
-      });
-
-      const updatedTarget = updates.players.find(p => p.id === targetId);
-
-      if (updatedTarget?.isDead) {
-        logs.push(createLog(`${targetPlayer?.name} had all their cards revealed and has been eliminated!`));
-      } else {
-        logs.push(createLog(`${targetPlayer?.name} lost ${selectedCardIds.length} card(s) to the night attack.`));
-      }
-
-      // Check win condition
-      const win = checkWinCondition(updates.players, updates.isSmallGameMode);
-      if (win) {
-        logs.push(createLog(`${win === 'TOWN_WIN' ? 'Town' : 'Witches'} Win!`));
-        updates.phase = GamePhase.GAME_OVER;
-      } else {
-        updates.phase = GamePhase.DAY;
-        updates.turnCounter = updates.turnCounter + 1;
-      }
-
-      updates.nightKillTargetId = null;
-      updates.constableGuardId = null;
-      updates.witchVotes = [];
-      updates.nightDamageSelection = null;
-    }
-  } else if (action === 'TRIGGER_CONSPIRACY') {
-    // Enter conspiracy phase - players will select cards from left neighbor
-    updates.phase = GamePhase.CONSPIRACY;
-    updates.conspiracySelections = [];
-    logs.push(createLog("Conspiracy begins! Each player selects a hidden card from their left neighbor."));
-  } else if (action === 'CONSPIRACY_SELECT' || action === 'CONSPIRACY_SELECT_FOR_OTHER') {
-    // Player selects a card from their left neighbor (or for another player in ghost mode)
-    const targetPlayerId = action === 'CONSPIRACY_SELECT_FOR_OTHER' ? data.forPlayerId : playerId;
-    const existingSelections = updates.conspiracySelections.filter(s => s.playerId !== targetPlayerId);
-    updates.conspiracySelections = [
-      ...existingSelections,
-      { playerId: targetPlayerId, selectedCardId: data.cardId }
-    ];
-
-    // Check if all living real players have selected (ghosts don't select)
-    const aliveRealPlayers = updates.players.filter(p => !p.isDead && !p.isGhost);
-    const allSelected = aliveRealPlayers.every(p =>
-      updates.conspiracySelections.some(s => s.playerId === p.id)
-    );
-
-    if (allSelected) {
-      // Auto-add selections for ghosts (random card from their left neighbor)
-      const aliveEntitiesList = updates.players.filter(p => !p.isDead);
-      const ghosts = aliveEntitiesList.filter(p => p.isGhost);
-      for (const ghost of ghosts) {
-        const ghostIndex = aliveEntitiesList.findIndex(p => p.id === ghost.id);
-        let leftIndex = ghostIndex - 1;
-        if (leftIndex < 0) leftIndex = aliveEntitiesList.length - 1;
-        const leftNeighbor = aliveEntitiesList[leftIndex];
-        const hiddenCards = leftNeighbor?.cards.filter(c => !c.isRevealed) || [];
-        if (hiddenCards.length > 0) {
-          const randomCard = hiddenCards[Math.floor(Math.random() * hiddenCards.length)];
-          updates.conspiracySelections.push({
-            playerId: ghost.id,
-            selectedCardId: randomCard.id
-          });
-        }
-      }
-
-      // Process card transfers based on selections
-      const cardTransfers: { fromPlayerId: string; toPlayerId: string; cardId: string }[] = [];
-
-      for (const selection of updates.conspiracySelections) {
-        const receivingPlayer = updates.players.find(p => p.id === selection.playerId);
-        if (!receivingPlayer || receivingPlayer.isDead) continue;
-
-        // Find left neighbor (previous alive entity in array order)
-        const aliveEntities = updates.players.filter(p => !p.isDead);
-        const receiverIndex = aliveEntities.findIndex(p => p.id === selection.playerId);
-        let leftNeighborIndex = receiverIndex - 1;
-        if (leftNeighborIndex < 0) leftNeighborIndex = aliveEntities.length - 1;
-        const leftNeighbor = aliveEntities[leftNeighborIndex];
-
-        if (leftNeighbor) {
-          cardTransfers.push({
-            fromPlayerId: leftNeighbor.id,
-            toPlayerId: selection.playerId,
-            cardId: selection.selectedCardId
-          });
-        }
-      }
-
-      // Execute transfers using immutable updates
-      // First, create a map of playerId -> new cards array (deep copy)
-      const playerCardsMap = new Map<string, Card[]>();
-      updates.players.forEach(p => {
-        playerCardsMap.set(p.id, p.cards.map(c => ({ ...c })));
-      });
-
-      // Track which players become witches
-      const newWitchPlayerIds: string[] = [];
-
-      for (const transfer of cardTransfers) {
-        const fromCards = playerCardsMap.get(transfer.fromPlayerId);
-        const toCards = playerCardsMap.get(transfer.toPlayerId);
-
-        if (fromCards && toCards) {
-          const cardIndex = fromCards.findIndex(c => c.id === transfer.cardId);
-          if (cardIndex !== -1) {
-            const [card] = fromCards.splice(cardIndex, 1);
-            toCards.push(card);
-
-            // Check infection
-            if (card.type === CardType.WITCH) {
-              newWitchPlayerIds.push(transfer.toPlayerId);
-            }
-          }
-        }
-      }
-
-      // Apply the card changes back to players (immutably)
-      updates.players = updates.players.map(p => ({
-        ...p,
-        cards: shuffle(playerCardsMap.get(p.id) || p.cards),
-        hasRevealedWitch: p.hasRevealedWitch || newWitchPlayerIds.includes(p.id)
-      }));
-
-      logs.push(createLog("Conspiracy complete! Cards have been passed."));
-      updates.phase = GamePhase.DAY;
-      updates.conspiracySelections = [];
-    }
+    default:
+      return state;
   }
 
-  // Check Win Condition on any state change that might kill someone
-  const win = checkWinCondition(updates.players, updates.isSmallGameMode);
-  if (win && state.phase !== GamePhase.GAME_OVER) {
-    logs.push(createLog(`${win === 'TOWN_WIN' ? 'Town' : 'Witches'} Win!`));
-    updates.phase = GamePhase.GAME_OVER;
-  }
-
-  return { ...updates, logs };
+  return applyWinCheck(s);
 }
