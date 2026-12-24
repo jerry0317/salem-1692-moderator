@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   AccusationSlip, BlackCatToken, Button, CandleStage, Ledger, NameRoll, Peek, PeekStripFace, PipLegend,
   RecordFact, RolePip, RolePips, RoomCode, RunningHead, TryalBack, TryalCard, TryalFace, WaxSeal,
+  StageActions, BandRow, Sheet, SeatChip,
 } from './index';
 import type { Phase } from './types';
 
@@ -18,6 +19,7 @@ export const Gallery: React.FC = () => {
   const [revealed, setRevealed] = useState(false);
   const [pick, setPick] = useState<string | null>('n1');
   const [many, setMany] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const night = phase === 'night';
 
   const rows = NAMES.slice(0, many ? 10 : 6).map((name, i) => ({
@@ -34,13 +36,22 @@ export const Gallery: React.FC = () => {
     <CandleStage
       phase={phase}
       progress={progress}
-      header={<RunningHead phase={phase} title={phase === 'night' ? 'The second night' : phase === 'end' ? 'The third night' : phase === 'lobby' ? 'Before the first day' : 'The second day'} roomCode="K7R4" />}
-      actions={
-        night ? <Button variant="night-outline" icon={<WaxSeal size={26} />}>Seal my choice</Button>
-          : phase === 'end' ? <Button variant="primary">Play again with this table</Button>
-          : (<><Button variant="quiet">Start conspiracy</Button><Button variant="primary">Start the night</Button></>)
-      }
+      header={<RunningHead phase={phase} title={phase === 'night' ? 'The second night' : phase === 'end' ? 'The candle is out' : phase === 'lobby' ? 'Before the first day' : 'The second day'} seat={<SeatChip name="Gideon Fairweather" host onClick={() => setSheet(true)} />} />}
     >
+      <StageActions zone="host">
+        {night ? <Button variant="primary" disabled>Waiting for 3 to seal</Button>
+          : phase === 'end' ? <Button variant="primary">Play again</Button>
+          : <BandRow><Button variant="quiet" onClick={() => setSheet(true)}>Start conspiracy</Button><Button variant="primary">Start the night</Button></BandRow>}
+      </StageActions>
+      {night && (
+        <StageActions zone="screen">
+          <Button variant="night-outline" icon={<WaxSeal size={26} />}>Seal my choice: Mercy Wren</Button>
+        </StageActions>
+      )}
+      <Sheet open={sheet} title="Start the conspiracy?" onDismiss={() => setSheet(false)}
+        actions={<><Button variant="primary" onClick={() => setSheet(false)}>Start conspiracy</Button><Button variant="quiet" onClick={() => setSheet(false)}>Cancel</Button></>}>
+        <p>Everyone takes one hidden card from the player on their left.</p>
+      </Sheet>
       <h1 className="oc-h1">Component gallery</h1>
       <p className="oc-lede" style={{ marginTop: 8 }}>Dev only. Every piece of the By One Candle kit.</p>
 
@@ -62,6 +73,7 @@ export const Gallery: React.FC = () => {
       <div style={{ display: 'flex', gap: 12, marginTop: 8 }}>
         <Peek label="Hold to read your first card" style={{ width: 150, aspectRatio: '166 / 226' }} cover={<TryalBack />} secret={<TryalFace type="WITCH" />} />
         <Peek label="Hold to read your second card" style={{ width: 150, aspectRatio: '166 / 226' }} cover={<TryalBack />} secret={<TryalFace type="NOT_A_WITCH" />} />
+        <Peek label="Hold to read your third card" style={{ width: 150, aspectRatio: "166 / 226" }} cover={<TryalBack />} secret={<TryalFace type="CONSTABLE" />} />
       </div>
 
       <h2 className="oc-label" style={{ marginTop: 24 }}>Turned before the court</h2>

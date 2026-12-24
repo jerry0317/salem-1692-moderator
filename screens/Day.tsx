@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useRef, useState } from 'react';
 import { GamePhase, CardType, Card, Player } from '../types';
-import { peekGhostCard } from '../logic/session';
 import {
-  AccusationSlip, BlackCatToken, Button, NameRoll, Peek, PipLegend, RolePips, TryalBack, TryalCard, TryalFace, WaxSeal, tryalName,
+  AccusationSlip, BlackCatToken, Button, NameRoll, Peek, PipLegend, RolePips, Sheet, StageActions, StageStatus,
+  TryalBack, TryalCard, TryalFace, WaxSeal, tryalName,
 } from '../ui';
 import type { NameRollRow, PipRole } from '../ui';
 import type { ScreenProps } from './common';
@@ -11,40 +10,60 @@ import type { ScreenProps } from './common';
 export interface GhostPeek { ghostId: string; card: Card }
 
 export interface DayProps extends Pick<ScreenProps,
-  'gameState' | 'myPlayerId' | 'myPlayer' | 'isHost' | 'isDarkMode' | 'sendAction'> {
-  /** Result of a ghost peek (host computes locally; clients get it privately from the host). */
+  'gameState' | 'myPlayerId' | 'myPlayer' | 'isHost' | 'isDarkMode' | 'sendAction' | 'advancePhase'> {
+  /** Result of a ghost peek, from the host's authoritative state (never computed from this view). */
   ghostPeekModal: GhostPeek | null;
   setGhostPeekModal: (v: GhostPeek | null) => void;
+  /**
+   * Ask to look at one hidden card of a ghost (R12.2). App owns it: the host answers from its real
+   * state, a client asks the host. Day only ever sees the redacted view, where ghost cards are blank.
+   */
+  peekGhost: (ghostId: string) => void;
 }
 
-/** Tap targets must be at least 44px; the ui small button is 40px. */
-const TAP: React.CSSProperties = { minHeight: 44 };
+/*
+ * Day-only styles. The band and the sheets render outside this subtree (portals), but a <style>
+ * element is global, so the `day-` classes reach them too.
+ */
+const CSS = `
+/* names wrap, never ellipsize: a name is how the table tells two rows apart */
+.day-roll .oc-roll__name{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+/* rows nobody can accuse (you, the dead, while an accusation is open) stay at full strength */
+.day-roll .oc-roll__row:disabled{opacity:1}
+.day-under{display:none}
+.day-under .oc-pips{margin-top:4px}
+@media (max-width:374px){
+  .day-roll:not(.oc-roll--2) .day-trail{display:none}
+  .day-roll:not(.oc-roll--2) .day-under{display:flex}
+  .day-legend .oc-legend{gap:4px 10px;font-size:13.5px}
+}
+.day-legend .oc-legend{gap:4px 12px}
+.day-town{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.day-ghosts{display:flex;flex-direction:column;gap:8px}
+/* accuser's picker: one row of five on a phone, more wrap */
+.day-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:8px;align-items:start}
+.day-pick__card{appearance:none;background:none;border:0;margin:0;padding:0;border-radius:5px;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;display:block;width:100%}
+.day-pick__card:focus-visible{outline:2px solid var(--oc-ink);outline-offset:2px}
+.day-pick__card:active .oc-card{transform:translateY(1px)}
+.day-pick__card .oc-card,.day-pick__turned .oc-card{--w:100%}
+/* already turned: a real card on the record, not a faded slot */
+.day-pick__turned{position:relative;border-radius:5px}
+.day-pick__turned .oc-card__side{box-shadow:0 0 0 1.5px var(--oc-ink)}
+.day-pick__turned .oc-face__name{font-size:16cqw}
+.day-pick__seal{position:absolute;right:-6px;top:-6px;z-index:2}
+/* host row: Conspiracy takes what it needs, Start the night the rest (primary on the thumb side) */
+.day-hostrow,.day-accuserow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}
+.day-hostrow .oc-btn,.day-accuserow .oc-btn{font-size:16px;padding:0 12px;min-height:56px}
+.day-accuserow .oc-btn--primary{overflow-wrap:anywhere}
+/* sheet: the cat note is a ruled row, not a box in a box */
+.day-catnote{display:flex;gap:12px;align-items:flex-start;padding-top:12px;border-top:1px solid var(--oc-rule)}
+.day-catnote p{font-size:var(--oc-fs-small);line-height:1.45;color:var(--oc-ash)}
+.day-catnote strong{color:var(--oc-tallow);font-weight:600}
+.day-peekcard{display:flex;justify-content:center;padding:4px 0}
+`;
 
-/** Local overlay for confirm / result sheets (ui/ has no modal primitive). */
-const Sheet: React.FC<{ label: string; onDismiss?: () => void; children: React.ReactNode }> = ({ label, onDismiss, children }) => createPortal(
-  <div
-    role="dialog"
-    aria-modal="true"
-    aria-label={label}
-    onClick={(e) => { if (e.target === e.currentTarget && onDismiss) onDismiss(); }}
-    style={{
-      position: 'fixed', inset: 0, zIndex: 50, display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
-      background: 'rgba(4,3,2,.82)', padding: '16px 16px max(16px, env(safe-area-inset-bottom))',
-    }}
-  >
-    <div
-      style={{
-        width: '100%', maxWidth: 420, maxHeight: '100%', overflowY: 'auto', background: 'var(--oc-soot)',
-        border: '1px solid var(--oc-oak-line)', borderRadius: 6, padding: '20px 16px 16px', color: 'var(--oc-tallow)',
-        display: 'flex', flexDirection: 'column', gap: 14,
-      }}
-    >
-      {children}
-    </div>
-  </div>,
-  document.body
-);
-
+/** Pip row for a player: shown cards first, then the hidden ones. */
 const pipsFor = (p: Player) => {
   const revealed = p.cards.filter(c => c.isRevealed);
   const hidden = p.cards.filter(c => !c.isRevealed);
@@ -60,16 +79,24 @@ const pipsFor = (p: Player) => {
   );
 };
 
-/** Day: pending accusation, the town roll (accuse, ghost peek), host docket (conspiracy). */
+/** Day: pending accusation, the town roll (tap a name, then Accuse), ghost peeks, host docket. */
 export const Day: React.FC<DayProps> = ({
-  gameState, myPlayerId, myPlayer, isHost, sendAction, ghostPeekModal, setGhostPeekModal,
+  gameState, myPlayerId, myPlayer, isHost, sendAction, advancePhase, ghostPeekModal, setGhostPeekModal, peekGhost,
 }) => {
-  const [conspiracyModal, setConspiracyModal] = useState(false);
+  const [conspiracyOpen, setConspiracyOpen] = useState(false);
+  const [nightOpen, setNightOpen] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const pa = gameState.pendingAccusation;
 
   // Drop a tapped-but-unsent pick once an accusation is under way.
   useEffect(() => { if (pa) setPicked(null); }, [pa]);
+  // The "drop the accusation?" question is moot once the accusation is settled.
+  useEffect(() => { if (!pa) setNightOpen(false); }, [pa]);
+  // A peek belongs to this Day. If the night starts while the card is still open, close it, so it
+  // never reappears next Day with a stale card.
+  const closePeek = useRef(setGhostPeekModal);
+  closePeek.current = setGhostPeekModal;
+  useEffect(() => () => closePeek.current(null), []);
 
   if (gameState.phase !== GamePhase.DAY) return null;
 
@@ -77,20 +104,12 @@ export const Day: React.FC<DayProps> = ({
   const living = players.filter(p => !p.isDead).length;
   const dead = players.length - living;
   const twoCol = players.length >= 8;
+  const iAmDead = !!myPlayer?.isDead;
 
-  const canAccuse = (p: Player) => !myPlayer?.isDead && !p.isDead && p.id !== myPlayerId && !pa;
-  const canPeek = (p: Player) => !!p.isGhost && !p.isDead && p.cards.some(c => !c.isRevealed) && !myPlayer?.isDead;
+  const canAccuse = (p: Player) => !iAmDead && !p.isDead && p.id !== myPlayerId && !pa;
+  const canPeek = (p: Player) => !!p.isGhost && !p.isDead && p.cards.some(c => !c.isRevealed) && !iAmDead;
 
-  const accuse = (id: string) => sendAction('ACCUSE_START', { targetId: id });
-  const peek = (p: Player) => {
-    // Host knows the real card; clients ask the host, which answers privately.
-    if (isHost) {
-      const card = peekGhostCard(gameState, myPlayerId, p.id);
-      if (card) setGhostPeekModal({ ghostId: p.id, card });
-    } else {
-      sendAction('PEEK_GHOST', { ghostId: p.id });
-    }
-  };
+  const accuse = (id: string) => { setPicked(null); sendAction('ACCUSE_START', { targetId: id }); };
 
   const statusFor = (p: Player): { status?: string; tone: NameRollRow['tone'] } => {
     if (p.isDead) return { status: p.isGhost ? 'ghost, gone' : 'dead', tone: 'plain' };
@@ -103,29 +122,32 @@ export const Day: React.FC<DayProps> = ({
 
   const rows: NameRollRow[] = players.map(p => {
     const { status, tone } = statusFor(p);
+    const pips = pipsFor(p);
     const cat = p.hasBlackCat ? <BlackCatToken size={28} label="Holds the Black Cat" /> : null;
-    const accuseBtn = !twoCol && canAccuse(p) ? (
-      <Button small variant="quiet" style={TAP} onClick={() => accuse(p.id)} aria-label={`Accuse ${p.name}`}>Accuse</Button>
-    ) : null;
+    // Two columns are narrow, so pips always sit under the name there. In one column they sit on
+    // the right, and drop under the name on very narrow phones (CSS swaps .day-trail / .day-under).
+    const under = twoCol ? pips : pips && <span className="day-under">{pips}</span>;
+    const statusNode = status || under
+      ? <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>{status && <span>{status}</span>}{under}</span>
+      : undefined;
     return {
       id: p.id,
       name: p.name,
-      // Two columns are narrow: pips drop under the name so the name keeps its width.
-      status: twoCol
-        ? <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>{status && <span>{status}</span>}{pipsFor(p)}</span>
-        : status,
+      status: statusNode,
       tone,
       dead: p.isDead,
       you: p.id === myPlayerId,
-      pips: twoCol ? undefined : pipsFor(p),
-      trailing: cat || accuseBtn ? <>{cat}{accuseBtn}</> : undefined,
-      disabled: twoCol ? !canAccuse(p) : undefined,
+      pips: !twoCol && pips ? <span className="day-trail">{pips}</span> : undefined,
+      trailing: cat ?? undefined,
+      disabled: !canAccuse(p),
     };
   });
 
   const pickedPlayer = picked ? players.find(p => p.id === picked) : undefined;
+  const pickLive = pickedPlayer && canAccuse(pickedPlayer) ? pickedPlayer : undefined;
   const ghosts = players.filter(canPeek);
   const target = pa ? players.find(p => p.id === pa.targetId) : undefined;
+  const catHolder = players.find(p => p.hasBlackCat && !p.isDead);
 
   // ---- accusation slip copy + controls, per viewer ----
   let slipNote: string | undefined;
@@ -137,37 +159,38 @@ export const Day: React.FC<DayProps> = ({
       slipNote = `You are accused. Accept, and ${pa.accuserName} turns one of your face-down cards. Refuse, and the accusation is dropped.`;
       slipBody = (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <Button variant="primary" style={TAP} onClick={() => sendAction('ACCUSE_ACCEPT', {})}>Accept accusation</Button>
-          <Button variant="quiet" style={TAP} onClick={() => sendAction('ACCUSE_CANCEL', {})}>Refuse accusation</Button>
+          <Button variant="primary" onClick={() => sendAction('ACCUSE_ACCEPT', {})}>Accept accusation</Button>
+          <Button variant="quiet" onClick={() => sendAction('ACCUSE_CANCEL', {})}>Refuse accusation</Button>
         </div>
       );
     } else if (iAmAccuser && pa.accepted) {
       slipNote = `${pa.targetName} accepted. Tap one of their face-down cards to turn it over for the court.`;
       slipBody = (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            {target?.cards.map((c, i) => (
+          <div className="day-pick">
+            {target?.cards.map((c, i) => c.isRevealed ? (
+              <div key={c.id} className="day-pick__turned" role="img" aria-label={`Card ${i + 1}, already shown: ${tryalName(c.type)}`}>
+                <TryalCard type={c.type} revealed size="xs" noFlip />
+                <WaxSeal className="day-pick__seal" size={22} />
+              </div>
+            ) : (
               <button
                 key={c.id}
                 type="button"
-                disabled={c.isRevealed}
-                onClick={() => { if (!c.isRevealed) sendAction('ACCUSE_REVEAL', { cardId: c.id }); }}
-                aria-label={c.isRevealed ? `Card ${i + 1}, already shown: ${tryalName(c.type)}` : `Turn card ${i + 1}`}
-                style={{
-                  background: 'none', border: 0, padding: 0, minWidth: 44, minHeight: 44, cursor: c.isRevealed ? 'default' : 'pointer',
-                  opacity: c.isRevealed ? 0.55 : 1, borderRadius: 4,
-                }}
+                className="day-pick__card"
+                onClick={() => sendAction('ACCUSE_REVEAL', { cardId: c.id })}
+                aria-label={`Turn card ${i + 1}`}
               >
-                <TryalCard type={c.isRevealed ? c.type : CardType.NOT_A_WITCH} revealed={c.isRevealed} size="sm" noFlip />
+                <TryalCard type={CardType.NOT_A_WITCH} revealed={false} size="xs" noFlip />
               </button>
             ))}
           </div>
-          <Button variant="quiet" style={TAP} onClick={() => sendAction('ACCUSE_CANCEL', {})}>Cancel accusation</Button>
+          <Button variant="quiet" onClick={() => sendAction('ACCUSE_CANCEL', {})}>Cancel accusation</Button>
         </div>
       );
     } else if (iAmAccuser) {
       slipNote = `Waiting for ${pa.targetName} to accept. Then you pick one of their cards to turn.`;
-      slipBody = <Button variant="quiet" style={TAP} onClick={() => sendAction('ACCUSE_CANCEL', {})}>Withdraw accusation</Button>;
+      slipBody = <Button variant="quiet" onClick={() => sendAction('ACCUSE_CANCEL', {})}>Withdraw accusation</Button>;
     } else {
       slipNote = pa.accepted
         ? `${pa.targetName} accepted. Waiting for ${pa.accuserName} to pick a card to turn.`
@@ -175,11 +198,15 @@ export const Day: React.FC<DayProps> = ({
     }
   }
 
-  const peekGhostName = ghostPeekModal ? players.find(p => p.id === ghostPeekModal.ghostId)?.name ?? 'the ghost' : '';
+  const peekGhostName = ghostPeekModal ? players.find(p => p.id === ghostPeekModal.ghostId)?.name ?? 'The ghost' : '';
+  const catIsMine = catHolder?.id === myPlayerId;
+
+  // Starting the night ends the Day; an open accusation would vanish with it, so ask first.
+  const startNight = () => { if (pa) setNightOpen(true); else advancePhase(); };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <style>{'.day-roll{grid-template-columns:minmax(0,1fr)}.day-roll.oc-roll--2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}'}</style>
+      <style>{CSS}</style>
       <h1 className="oc-h1">Court in session</h1>
 
       {pa ? (
@@ -188,104 +215,139 @@ export const Day: React.FC<DayProps> = ({
         </AccusationSlip>
       ) : (
         <p className="oc-lede">
-          {myPlayer?.isDead
+          {iAmDead
             ? 'You are dead. Watch the court; you cannot accuse.'
-            : twoCol
-              ? 'Speak your suspicions aloud. To accuse, tap a name, then Accuse.'
-              : 'Speak your suspicions aloud. Tap Accuse beside a name to bring them before the court.'}
+            : 'Speak your suspicions aloud. To accuse someone, tap their name, then Accuse.'}
         </p>
       )}
 
       <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+        <div className="day-town">
           <span className="oc-label">The town</span>
           <span className="oc-small">{living} living{dead > 0 ? `, ${dead} dead` : ''}</span>
         </div>
-        <div style={{ margin: '4px 0 2px' }}><PipLegend /></div>
+        <div className="day-legend" style={{ margin: '4px 0 6px' }}><PipLegend /></div>
         <NameRoll
           rows={rows}
           columns={twoCol ? 2 : 1}
-          onSelect={twoCol ? (id) => setPicked(cur => (cur === id ? null : id)) : undefined}
-          selectedId={twoCol ? picked : null}
+          onSelect={(id) => {
+            const p = players.find(x => x.id === id);
+            if (p && canAccuse(p)) setPicked(cur => (cur === id ? null : id));
+          }}
+          selectedId={pickLive ? pickLive.id : null}
           aria-label="The town"
           className="day-roll"
         />
       </div>
 
-      {twoCol && pickedPlayer && canAccuse(pickedPlayer) && (
-        <div style={{ display: 'flex', gap: 8 }}>
-          <Button variant="primary" style={{ ...TAP, flex: 1 }} onClick={() => accuse(pickedPlayer.id)}>Accuse {pickedPlayer.name}</Button>
-          <Button variant="quiet" style={TAP} onClick={() => setPicked(null)}>Clear</Button>
-        </div>
-      )}
-
       {ghosts.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="day-ghosts">
           <span className="oc-label">The ghosts</span>
           <p className="oc-small" style={{ margin: 0 }}>Look at one hidden card of a ghost, privately. Its hidden cards are shuffled after.</p>
           {ghosts.map(g => (
-            <Button key={g.id} variant="quiet" style={TAP} onClick={() => peek(g)}>Peek at {g.name}'s card</Button>
+            <Button key={g.id} variant="quiet" onClick={() => peekGhost(g.id)}>Peek at {g.name}’s card</Button>
           ))}
         </div>
       )}
 
+      {/* ---- band ---- */}
       {isHost && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 4, borderTop: '1px solid var(--oc-rule)' }}>
-          <span className="oc-label">Host</span>
-          <Button variant="quiet" style={TAP} onClick={() => setConspiracyModal(true)}>Start conspiracy</Button>
-        </div>
+        <StageActions zone="host">
+          <div className="day-hostrow">
+            <Button variant="quiet" aria-label="Start conspiracy" onClick={() => setConspiracyOpen(true)}>Conspiracy</Button>
+            {/* Lit only when it is the natural next step: never a second flame beside Accept/Accuse. */}
+            <Button variant={pa || pickLive ? 'quiet' : 'primary'} data-advance="" onClick={startNight}>Start the night</Button>
+          </div>
+        </StageActions>
       )}
+      {pickLive ? (
+        <StageActions zone="screen">
+          <div className="day-accuserow">
+            <Button variant="quiet" onClick={() => setPicked(null)}>Clear</Button>
+            <Button variant="primary" onClick={() => accuse(pickLive.id)}>Accuse {pickLive.name}</Button>
+          </div>
+        </StageActions>
+      ) : !isHost && !iAmDead && !pa ? (
+        <StageStatus>Tap a name to accuse.</StageStatus>
+      ) : null}
 
-      {/* Conspiracy confirmation */}
-      {conspiracyModal && (
-        <Sheet label="Start conspiracy" onDismiss={() => setConspiracyModal(false)}>
-          <h2 className="oc-h2">Start the conspiracy?</h2>
-          <p className="oc-lede" style={{ margin: 0 }}>Each living player takes one hidden card from the player on their left.</p>
-          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', padding: 12, border: '1px solid var(--oc-oak-line)', borderRadius: 4 }}>
-            <BlackCatToken size={40} label="Black Cat" />
-            <p className="oc-small" style={{ margin: 0 }}>
-              <strong style={{ color: 'var(--oc-tallow)' }}>Black Cat first.</strong> Whoever holds the Black Cat must reveal one of their cards before any cards are passed.
+      {/* ---- sheets ---- */}
+      <Sheet
+        open={conspiracyOpen}
+        title="Start the conspiracy?"
+        onDismiss={() => setConspiracyOpen(false)}
+        actions={(
+          <>
+            <Button variant="primary" onClick={() => { setConspiracyOpen(false); sendAction('TRIGGER_CONSPIRACY', {}); }}>Start conspiracy</Button>
+            <Button variant="quiet" onClick={() => setConspiracyOpen(false)}>Cancel</Button>
+          </>
+        )}
+      >
+        <p>Each living player takes one face-down card from the player on their left.</p>
+        {catHolder ? (
+          <div className="day-catnote">
+            <BlackCatToken size={36} label="The Black Cat" />
+            <p>
+              <strong>Black Cat first.</strong> The Black Cat sits with {catIsMine ? 'you' : catHolder.name}. Before
+              any card passes, whoever drew Conspiracy turns one of {catIsMine ? 'your' : 'their'} face-down
+              cards face up, and chooses which.
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <Button
-              variant="primary"
-              style={{ ...TAP, flex: 1 }}
-              onClick={() => { sendAction('TRIGGER_CONSPIRACY', {}); setConspiracyModal(false); }}
-            >
-              Start conspiracy
-            </Button>
-            <Button variant="quiet" style={TAP} onClick={() => setConspiracyModal(false)}>Cancel</Button>
-          </div>
-        </Sheet>
-      )}
+        ) : (
+          <p className="oc-small">No one holds the Black Cat, so no card is turned first.</p>
+        )}
+        {pa && <p className="oc-small">The open accusation of {pa.targetName} is dropped.</p>}
+      </Sheet>
 
-      {/* Ghost peek result (small game). Hold-to-read so the table can't see it. */}
-      {ghostPeekModal && (
-        <Sheet label="Ghost card">
-          <h2 className="oc-h2">{peekGhostName}'s card</h2>
-          <p className="oc-small" style={{ margin: 0 }}>Press and hold the card to read it. Keep it to yourself.</p>
-          <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <Peek
-              secret={<TryalFace type={ghostPeekModal.card.type} />}
-              cover={<TryalBack />}
-              hint="Hold to read"
-              style={{ width: 166, aspectRatio: '166 / 226' }}
-            />
-          </div>
+      <Sheet
+        open={nightOpen && !!pa}
+        title="Start the night now?"
+        onDismiss={() => setNightOpen(false)}
+        actions={(
+          <>
+            <Button variant="primary" onClick={() => { setNightOpen(false); advancePhase(); }}>Drop it and start the night</Button>
+            <Button variant="quiet" onClick={() => setNightOpen(false)}>Keep the court sitting</Button>
+          </>
+        )}
+      >
+        {pa && (
+          <p>
+            {pa.accuserName}’s accusation of {pa.targetName} is still open. If the night starts now, it is dropped and no card is turned.
+          </p>
+        )}
+      </Sheet>
+
+      {/* Ghost peek result (small game). Hold-to-read so the table can't see it. The host already
+          reshuffled the ghost's hidden cards when it answered the look (logic/session peekGhost). */}
+      <Sheet
+        open={!!ghostPeekModal}
+        kicker="Keep it to yourself"
+        title={`${peekGhostName}’s card`}
+        actions={ghostPeekModal && (
           <Button
             variant="primary"
             icon={<WaxSeal size={26} />}
-            style={TAP}
-            onClick={() => {
-              sendAction('SHUFFLE_GHOST', { ghostId: ghostPeekModal.ghostId });
-              setGhostPeekModal(null);
-            }}
+            onClick={() => setGhostPeekModal(null)}
           >
-            Done, shuffle the ghost's cards
+            Done
           </Button>
-        </Sheet>
-      )}
+        )}
+      >
+        {ghostPeekModal && (
+          <>
+            <p className="oc-small">Press and hold the card to read it.</p>
+            <div className="day-peekcard">
+              <Peek
+                secret={<TryalFace type={ghostPeekModal.card.type} />}
+                cover={<TryalBack />}
+                hint="Hold to read"
+                label={`${peekGhostName}’s card. Press and hold to read it.`}
+                style={{ width: 166, aspectRatio: '166 / 226' }}
+              />
+            </div>
+          </>
+        )}
+      </Sheet>
     </div>
   );
 };

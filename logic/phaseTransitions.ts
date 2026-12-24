@@ -8,12 +8,11 @@ import { GameState, GamePhase, CardType } from '../types';
 import { getRandomMessage, NIGHT_KILL_MESSAGES } from '../constants';
 import {
   cloneState, createLog, applyWinCheck, clearNight, eliminate, revealCard, hiddenCards,
-  getFrameChooserId, frameRevealCount, completeConspiracy, holdsActiveConstable,
+  getFrameChooserId, frameRevealCount, completeConspiracy, holdsActiveConstable, numberWord, listCards,
 } from './rules';
+import { pickRandom, secureShuffle } from './random';
 
 export { getLeftNeighborId, getFrameChooserId } from './rules';
-
-const pickRandom = <T,>(arr: T[]): T | undefined => arr[Math.floor(Math.random() * arr.length)];
 
 /** In 2-3p, true when every living Witch-team entity is a ghost (the "ghost Witch" picks at random, R12.5). */
 const onlyGhostWitches = (s: GameState): boolean => {
@@ -37,12 +36,25 @@ export function advancePhase(state: GameState, expectedPhase?: GamePhase): GameS
       }
       return s;
     }
-    case GamePhase.NIGHT_INITIAL_WITCH:
+    case GamePhase.NIGHT_INITIAL_WITCH: {
+      // R2.7: the Black Cat must be placed at Dawn. The host may move on once everyone has sealed
+      // even if the coven never agreed (waiting for agreement would show the host when the coven
+      // agrees). House rule (R7.4): with no agreed holder, the cat goes to one of the names the
+      // Witches sealed, by lot; with no Witch vote at all (offline coven, host override), to any
+      // living seat by lot. Nothing is logged, so the table cannot tell a lot from an agreement.
+      if (!s.players.some(p => p.hasBlackCat && !p.isDead)) {
+        const living = s.players.filter(p => !p.isDead);
+        const sealedNames = Array.from(new Set(s.witchVotes.map(v => v.targetId)))
+          .filter(id => living.some(p => p.id === id));
+        const holder = pickRandom(sealedNames.length > 0 ? sealedNames : living.map(p => p.id));
+        s.players.forEach(p => { p.hasBlackCat = p.id === holder; });
+      }
       s.phase = GamePhase.DAY;
       s.turnCounter++;
       s.witchVotes = [];
       s.nightConfirmations = [];
       return s;
+    }
     case GamePhase.DAY:
       s.phase = GamePhase.NIGHT_WITCH_VOTE;
       s.pendingAccusation = null; // an accusation never carries into the Night
@@ -73,14 +85,14 @@ export function advancePhase(state: GameState, expectedPhase?: GamePhase): GameS
     }
     case GamePhase.NIGHT_CONFESSION:
       s.phase = GamePhase.NIGHT_RESOLUTION;
-      s.logs.push(createLog('Confession period has ended.'));
+      s.logs.push(createLog('The time for confession is over.'));
       return s;
     case GamePhase.NIGHT_RESOLUTION: {
       // Host escape hatch: a pending 2-3p frame is resolved with random cards.
       const sel = state.nightDamageSelection;
       const target = state.players.find(p => p.id === sel?.targetId);
       if (!sel || !target) return state;
-      const pool = [...hiddenCards(target)].sort(() => Math.random() - 0.5);
+      const pool = secureShuffle(hiddenCards(target));
       return applyNightDamage(state, pool.slice(0, frameRevealCount(target)).map(c => c.id));
     }
     case GamePhase.CONSPIRACY:
@@ -106,6 +118,8 @@ export function resolveNight(state: GameState, targetDies: boolean): GameState {
   const s = cloneState(state);
   const target = s.players.find(p => p.id === s.nightKillTargetId && !p.isDead);
   const dies = targetDies && !!target && !isTargetProtected(s);
+  // The target already died tonight (confessed their last card or a Witch, R7.6): nobody else dies.
+  const goneTarget = s.players.find(p => p.id === s.nightKillTargetId && p.isDead);
 
   if (s.isSmallGameMode && dies && target) {
     if (hiddenCards(target).length <= 2) {
@@ -115,19 +129,21 @@ export function resolveNight(state: GameState, targetDies: boolean): GameState {
     const chooserId = getFrameChooserId(s.players, target.id);
     if (chooserId) {
       const chooser = s.players.find(p => p.id === chooserId);
-      s.logs.push(createLog(`${target.name} was framed! ${chooser?.name || 'Someone'} must choose 2 cards to reveal.`));
+      s.logs.push(createLog(`${target.name} is framed in the night. ${chooser?.name || 'Someone'} chooses which two of their cards are turned.`));
       s.nightDamageSelection = { targetId: target.id, chooserId, pendingReveal: true };
       return s;
     }
   }
 
   if (dies && target) {
-    eliminate(s, target);
+    eliminate(s, target, 'night');
     s.logs.push(createLog(getRandomMessage(NIGHT_KILL_MESSAGES, target.name)));
+  } else if (goneTarget) {
+    s.logs.push(createLog(`The witches came for ${goneTarget.name}, who had already confessed and gone. No one else dies tonight.`));
   } else if (!s.nightKillTargetId) {
-    s.logs.push(createLog('The witches did not select a target.'));
+    s.logs.push(createLog('The witches chose no one. The night passes.'));
   } else {
-    s.logs.push(createLog(`${target?.name || 'The target'} was targeted but survived the night!`));
+    s.logs.push(createLog(`The witches came for ${target?.name || 'someone'}, who lives to see the morning.`));
   }
 
   clearNight(s);
@@ -154,12 +170,13 @@ export function applyNightDamage(state: GameState, selectedCardIds: string[]): G
   let died = false;
   for (const c of cards) {
     if (c!.isRevealed) continue;
-    died = revealCard(s, target, c!) || died;
+    died = revealCard(s, target, c!, 'night') || died;
   }
-  const revealedTypes = cards.map(c => c!.type === CardType.WITCH ? 'WITCH' : c!.type === CardType.CONSTABLE ? 'CONSTABLE' : 'NOT A WITCH');
+  const types = cards.map(c => c!.type as CardType);
+  const turned = need === 1 ? `a card: ${listCards(types)}` : `${numberWord(need)} cards: ${listCards(types)}`;
   s.logs.push(createLog(died
-    ? `${target.name} had all their cards revealed and has been eliminated!`
-    : `${target.name} lost ${need} card(s) to the night attack (${revealedTypes.join(', ')}).`));
+    ? `${target.name} was framed in the night and turns ${turned}. Every card is face up, and ${target.name} is gone.`
+    : `${target.name} was framed in the night and turns ${turned}.`));
 
   clearNight(s);
   s.phase = GamePhase.DAY;

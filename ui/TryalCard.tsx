@@ -6,7 +6,7 @@ import type { TryalType } from './types';
 export type CardSize = 'lg' | 'sm' | 'xs';
 
 const FACE: Record<string, { name: string; verse: string }> = {
-  WITCH: { name: 'Witch', verse: "Signed in the Devil's book" },
+  WITCH: { name: 'Witch', verse: "Signed in the Devil’s book" },
   CONSTABLE: { name: 'Constable', verse: 'Keeps the night watch' },
   NOT_A_WITCH: { name: 'Not a Witch', verse: 'Of good report' },
 };

@@ -22,11 +22,17 @@ export interface PeekProps {
   style?: React.CSSProperties;
 }
 
+/** Touch: how long the finger must rest before the light comes, and how far it may drift meanwhile. */
+const ARM_MS = 140;
+const SLOP_PX = 8;
+
 /**
  * Hold-to-reveal. A small light pool follows the thumb 64px above it.
+ * Touch is arm-then-hold: a swipe that starts on the card scrolls the page and never reveals;
+ * a finger held still for ARM_MS lights the pool, and from then on the gesture stops scrolling.
  * Covers on pointerup / pointercancel / lostpointercapture, on window blur,
  * when the page is hidden, and after `idleMs` without movement.
- * Keyboard: hold Space or Enter.
+ * Mouse: lights at once under the cursor. Keyboard: hold Space or Enter.
  */
 export const Peek: React.FC<PeekProps> = ({
   secret, cover, variant = 'card', hint, label = 'Press and hold to read', idleMs = 4000, offset = 64,
@@ -38,6 +44,9 @@ export const Peek: React.FC<PeekProps> = ({
   const raf = useRef<number | undefined>(undefined);
   const pending = useRef<{ x: number; y: number } | null>(null);
   const peekingRef = useRef(false);
+  const armTimer = useRef<number | undefined>(undefined);
+  const touchStart = useRef<{ id: number; x: number; y: number } | null>(null);
+  const touchLast = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const setState = useCallback((v: boolean) => {
     if (peekingRef.current === v) return;
@@ -46,10 +55,17 @@ export const Peek: React.FC<PeekProps> = ({
     onPeekChange?.(v);
   }, [onPeekChange]);
 
+  const cancelArm = useCallback(() => {
+    window.clearTimeout(armTimer.current);
+    armTimer.current = undefined;
+    touchStart.current = null;
+  }, []);
+
   const coverNow = useCallback(() => {
     window.clearTimeout(idle.current);
+    cancelArm();
     setState(false);
-  }, [setState]);
+  }, [setState, cancelArm]);
 
   const armIdle = useCallback(() => {
     window.clearTimeout(idle.current);
@@ -86,23 +102,59 @@ export const Peek: React.FC<PeekProps> = ({
       window.removeEventListener('pagehide', coverNow);
       document.removeEventListener('visibilitychange', onVis);
       window.clearTimeout(idle.current);
+      window.clearTimeout(armTimer.current);
       if (raf.current !== undefined) window.cancelAnimationFrame(raf.current);
     };
   }, [coverNow]);
 
   useEffect(() => { if (disabled) coverNow(); }, [disabled, coverNow]);
 
+  // Once lit, the gesture belongs to the peek: cancel the browser's pan. Must be a non-passive
+  // native listener (React's touch listeners are passive). Before arming we never cancel, so a
+  // swipe that starts on the card scrolls the page as normal (CSS touch-action: pan-y).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onTouchMove = (e: TouchEvent) => { if (peekingRef.current && e.cancelable) e.preventDefault(); };
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => el.removeEventListener('touchmove', onTouchMove);
+  }, []);
+
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (disabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    e.preventDefault();
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-    // Mouse users are not covering the card with a thumb; light right under the cursor.
-    place(e.clientX, e.clientY, e.pointerType === 'mouse' ? 0 : offset);
-    setState(true);
-    armIdle();
+    if (e.pointerType === 'mouse') {
+      // Mouse users are not covering the card with a thumb; light right under the cursor, at once.
+      e.preventDefault();
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      place(e.clientX, e.clientY, 0);
+      setState(true);
+      armIdle();
+      return;
+    }
+    // Touch / pen: wait to see whether this is a hold or the start of a scroll.
+    cancelArm();
+    touchStart.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    touchLast.current = { x: e.clientX, y: e.clientY };
+    armTimer.current = window.setTimeout(() => {
+      armTimer.current = undefined;
+      const t = touchStart.current;
+      if (!t || !ref.current) return;
+      try { ref.current.setPointerCapture(t.id); } catch { /* ignore */ }
+      place(touchLast.current.x, touchLast.current.y, offset);
+      setState(true);
+      armIdle();
+    }, ARM_MS);
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!peekingRef.current) return;
+    if (!peekingRef.current) {
+      const t = touchStart.current;
+      if (t && e.pointerId === t.id) {
+        touchLast.current = { x: e.clientX, y: e.clientY };
+        // The finger is travelling: the user is scrolling. Never reveal.
+        if (Math.hypot(e.clientX - t.x, e.clientY - t.y) > SLOP_PX) cancelArm();
+      }
+      return;
+    }
     place(e.clientX, e.clientY, e.pointerType === 'mouse' ? 0 : offset);
     armIdle();
   };

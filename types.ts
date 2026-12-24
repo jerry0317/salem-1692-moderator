@@ -22,7 +22,12 @@ export interface Player {
   immune: boolean; // Immune from night kill (confession)
   isDisconnected?: boolean; // True if player has disconnected but may rejoin
   isGhost?: boolean; // True for ghost entities in 2-3 player mode
+  /** How this player died, recorded at elimination (Game Over reads this, never log text). */
+  deathCause?: DeathCause;
 }
+
+/** trial = a card turned by an accusation (R5); night = the witches' kill or a 2-3p frame (R7.7, R12.7); confession = confessed their last card or a Witch (R7.6). */
+export type DeathCause = 'trial' | 'night' | 'confession';
 
 export enum GamePhase {
   LOBBY = 'LOBBY',
@@ -88,20 +93,39 @@ export interface GameState {
   winner?: 'TOWN_WIN' | 'WITCH_WIN' | null;  // Set when phase becomes GAME_OVER
   losers?: string[];  // Player ids who lose despite being on the winning team (last converted Townsperson, R10.2)
   playerTokens?: Record<string, string>;  // HOST ONLY: per-player rejoin secret. Never sent to clients.
+  /**
+   * Public count of accepted taps in secret steps (night choices, seals, Conspiracy picks). Every
+   * phone's view carries it, so every accepted tap changes every view the same way: no phone's
+   * traffic shows whose tap it was or which role made it (logic/broadcast.ts).
+   */
+  stepTick?: number;
+  /** HOST ONLY: each player's decoy pick in the current step, so a re-seal replaces it. Never sent. */
+  fakeSeals?: Record<string, { step: string; targetId: string | null }>;
 }
 
 export type Winner = 'TOWN_WIN' | 'WITCH_WIN';
 
-// Network Payloads
+// Network Payloads (see logic/session.ts for the seat handshake)
 export type NetworkMessage =
   | { type: 'JOIN'; payload: { name: string } }
-  | { type: 'REJOIN'; payload: { name: string; playerId: string; token?: string } }
+  | { type: 'REJOIN_HELLO'; payload: { playerId: string; nonce: string } }
+  | { type: 'REJOIN_CHALLENGE'; payload: { nonce: string; proof: string } }
+  | { type: 'REJOIN'; payload: { playerId: string; proof: string } }
   | { type: 'WELCOME'; payload: { gameState: GameState; playerId: string; token?: string } }
-  | { type: 'PEEK_RESULT'; payload: { ghostId: string; card: Card } }
+  /** Private answer to a ghost look: the card's type only, never its id. */
+  | { type: 'PEEK_RESULT'; payload: { ghostId: string; type: CardType } }
   | { type: 'UPDATE_STATE'; payload: { gameState: GameState } }
   | { type: 'UPDATE_HAND'; payload: { cards: Card[] } }
   | { type: 'ACTION'; payload: { action: string; data: any } }
-  | { type: 'LEAVE'; payload: { playerId: string } }
-  | { type: 'ERROR'; payload: { message: string } };
+  | { type: 'LEAVE'; payload: { playerId?: string } }
+  | { type: 'ERROR'; payload: { message: string; code?: string } }
+  /** Heartbeat (host -> phone, phone -> host). Empty, on a fixed timer for everyone. */
+  | { type: 'PING'; payload?: undefined }
+  | { type: 'PONG'; payload?: undefined };
+
+/** A message whose payload travels as one padded JSON string (logic/wire.ts). */
+export type WireMessage = { type: 'WELCOME' | 'UPDATE_STATE' | 'UPDATE_HAND' | 'PEEK_RESULT' | 'ACTION'; payload: { wire: string } };
 
 export const MIN_PLAYERS = 2;
+/** The deal table (R2.2) covers 4-12 seats; 2-3 players are topped up with ghosts. */
+export const MAX_PLAYERS = 12;

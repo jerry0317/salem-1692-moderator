@@ -187,9 +187,10 @@ describe('redacted views', () => {
     const atResolution = redactStateFor({ ...s, phase: GamePhase.NIGHT_RESOLUTION }, 'D');
     expect(atResolution.nightKillTargetId).toBe('D');
   });
-  it('ghostPeekReturnsRealCard', () => {
+  it('ghostPeekReturnsTheCardTypeOnly', () => {
     const s = game([player('P1', [N], { isHost: true }), player('G1', [W], { isGhost: true }), player('P2', [N]), player('G2', [N], { isGhost: true })], { isSmallGameMode: true });
     expect(peekGhostCard(s, 'P2', 'G1')?.type).toBe(W);
+    expect(peekGhostCard(s, 'P2', 'G1')?.id).toBe('');
     expect(peekGhostCard({ ...s, phase: GamePhase.NIGHT_CONFESSION }, 'P2', 'G1')).toBeNull();
   });
 });
@@ -202,15 +203,16 @@ it('applyNightDamageRejectsForeignCards', () => {
 });
 
 describe('black cat secrecy (first night)', () => {
-  it('only witches see the Black Cat before Day', () => {
+  it('no phone sees the Black Cat before Day, witches included (P2)', () => {
     const base = { ...INITIAL_GAME_STATE, phase: GamePhase.NIGHT_INITIAL_WITCH, roomId: 'R',
       players: [
         { id: 'W', name: 'W', peerId: 'W', isHost: false, isDead: false, hasBlackCat: false, cards: [], hasRevealedWitch: true, immune: false },
         { id: 'T', name: 'T', peerId: 'T', isHost: true, isDead: false, hasBlackCat: true, cards: [], hasRevealedWitch: false, immune: false },
       ] } as GameState;
     expect(redactStateFor(base, 'T').players.find(p => p.id === 'T')!.hasBlackCat).toBe(false);
-    expect(redactStateFor(base, 'W').players.find(p => p.id === 'T')!.hasBlackCat).toBe(true);
+    expect(redactStateFor(base, 'W').players.find(p => p.id === 'T')!.hasBlackCat).toBe(false);
     const day = { ...base, phase: GamePhase.DAY };
     expect(redactStateFor(day, 'T').players.find(p => p.id === 'T')!.hasBlackCat).toBe(true);
+    expect(redactStateFor(day, 'W').players.find(p => p.id === 'T')!.hasBlackCat).toBe(true);
   });
 });
