@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { GamePhase, CardType, Card, Player } from '../types';
 import { peekGhostCard } from '../logic/session';
 import {
@@ -20,7 +21,7 @@ export interface DayProps extends Pick<ScreenProps,
 const TAP: React.CSSProperties = { minHeight: 44 };
 
 /** Local overlay for confirm / result sheets (ui/ has no modal primitive). */
-const Sheet: React.FC<{ label: string; onDismiss?: () => void; children: React.ReactNode }> = ({ label, onDismiss, children }) => (
+const Sheet: React.FC<{ label: string; onDismiss?: () => void; children: React.ReactNode }> = ({ label, onDismiss, children }) => createPortal(
   <div
     role="dialog"
     aria-modal="true"
@@ -40,7 +41,8 @@ const Sheet: React.FC<{ label: string; onDismiss?: () => void; children: React.R
     >
       {children}
     </div>
-  </div>
+  </div>,
+  document.body
 );
 
 const pipsFor = (p: Player) => {
